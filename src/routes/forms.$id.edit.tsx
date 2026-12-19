@@ -96,11 +96,18 @@ function Builder() {
   // Load the form into a local draft; re-load if we navigate to another form
   // or if localStorage hydration delivers a form that was not in the seed.
   useEffect(() => {
-    if (form && !form.fields.some((f) => f.id === selectedId)) {
-      const wanted = form.fields.find((f) => f.id === fieldParam)
-      setSelectedId(wanted?.id ?? form.fields[0]?.id ?? '')
+    if (!form) return
+    // Check the DRAFT, not the saved form: a just-added field exists only in
+    // the draft until Save. Checking the saved form reset the selection to
+    // the first field, so Choice list / Tick box properties (options, label)
+    // could never be edited.
+    const knownFields =
+      draftState && draftState.id === form.id ? draftState.fields : form.fields
+    if (!knownFields.some((f) => f.id === selectedId)) {
+      const wanted = knownFields.find((f) => f.id === fieldParam)
+      setSelectedId(wanted?.id ?? knownFields[0]?.id ?? '')
     }
-  }, [form, selectedId, fieldParam])
+  }, [form, draftState, selectedId, fieldParam])
 
   if (!can(state, 'forms.edit')) {
     return (
