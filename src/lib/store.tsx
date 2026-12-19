@@ -67,6 +67,11 @@ export interface RegisterDef {
   fields: RegisterField[]
 }
 
+export interface HistoryEntry {
+  at: string
+  text: string
+}
+
 export interface RegisterItem {
   id: string
   registerId: string
@@ -74,6 +79,10 @@ export interface RegisterItem {
   status: ItemStatus
   unit: string | null
   data: Record<string, string>
+  /** Staff note about the holder/item (office only). */
+  officeNote?: string
+  /** Append-only staff/system events for this item. */
+  history?: HistoryEntry[]
 }
 
 export type Answer = string | string[]
@@ -99,6 +108,8 @@ export interface Submission {
   registerResult: string
   /** Per-lot bicycle descriptions for multi-lot register picks. */
   lotRequests?: LotRequest[]
+  /** Staff edits made by condo manager / site staff, oldest first. */
+  editLog?: HistoryEntry[]
 }
 
 export interface State {
@@ -146,6 +157,17 @@ let uidCounter = 0
 export function uid(prefix: string): string {
   uidCounter += 1
   return `${prefix}-${Date.now().toString(36)}-${uidCounter}`
+}
+
+export function nowIso(): string {
+  return new Date().toISOString()
+}
+
+function withHistory(item: RegisterItem, text: string): RegisterItem {
+  return {
+    ...item,
+    history: [...(item.history ?? []), { at: nowIso(), text }],
+  }
 }
 
 function field(
@@ -341,7 +363,12 @@ function seed(): State {
     item('item-b01', 'reg-bicycle', 'B-01', 'assigned', '#03-05', { zone: 'Basement A', bike: 'Red road bike' }),
     item('item-b02', 'reg-bicycle', 'B-02', 'assigned', '#12-01', { zone: 'Basement A', bike: 'Blue foldable' }),
     item('item-b03', 'reg-bicycle', 'B-03', 'free', null, { zone: 'Basement A', bike: '' }),
-    item('item-b04', 'reg-bicycle', 'B-04', 'reserved', '#08-02', { zone: 'Basement A', bike: '' }),
+    {
+      ...item('item-b04', 'reg-bicycle', 'B-04', 'reserved', '#08-02', { zone: 'Basement A', bike: '' }),
+      history: [
+        { at: '2026-12-18T10:15:00+08:00', text: 'Reserved for #08-02 by submission F-1001.' },
+      ],
+    },
     item('item-b05', 'reg-bicycle', 'B-05', 'free', null, { zone: 'Basement B', bike: '' }),
     item('item-b06', 'reg-bicycle', 'B-06', 'lost', null, { zone: 'Basement B', bike: '' }),
     item('item-b07', 'reg-bicycle', 'B-07', 'retired', null, { zone: 'Basement B', bike: '' }),
@@ -455,6 +482,38 @@ export interface Store {
   }) => Submission
   /** Returns an error message, or null on success. */
   transition: (id: string, next: SubmissionStatus, note: string) => string | null
+  /**
+   * Staff (condo manager / site staff) edit of a pending submission:
+   * correct unit, simple answers, and requested lots. Reservations are
+   * updated (removed lots released, added lots reserved) and every
+   * change is written to the submission's edit log.
+   * Returns an error message, or null on success.
+   */
+  staffEditSubmission: (
+    id: string,
+    patch: {
+      unit: string
+      answers: Record<string, Answer>
+      lotRequests?: LotRequest[]
+    },
+  ) => string | null
+  /**
+   * Staff direct edit of a register item — e.g. record a lot that is
+   * physically taken but was never recorded, reassign it, or release
+   * it back to free. Appends to the item history.
+   * Returns an error message, or null on success.
+   */
+  staffEditItem: (
+    id: string,
+    patch: {
+      label: string
+      status: ItemStatus
+      unit: string | null
+      data: Record<string, string>
+      officeNote: string
+    },
+    actionLabel: string,
+  ) => string | null
   resetDemo: () => void
 }
 
@@ -545,8 +604,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setState((s) => ({
           ...s,
           items: s.items.some((i) => i.id === item.id)
-            ? s.items.map((i) => (i.id === item.id ? item : i))
-            : [...s.items, item],
+            ? s.items.map((i) =>
+                i.id === item.id
+                  ? withHistory(
+                      { ...item, history: i.history },
+                      `Edited by office: status ${item.status}` +
+                        (item.unit ? `, unit ${item.unit}` : '') +
+                        '.',
+                    )
+                  : i,
+              )
+            : [...s.items, withHistory(item, 'Created by office.')],
         })),
       deleteItem: (id) =>
         setState((s) => ({ ...s, items: s.items.filter((i) => i.id !== id) })),
@@ -610,7 +678,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           ...s,
           items: s.items.map((i) =>
             reserveIds.has(i.id) && i.status === 'free'
-              ? { ...i, status: 'reserved' as ItemStatus, unit }
+              ? withHistory(
+                  { ...i, status: 'reserved' as ItemStatus, unit },
+                  `Reserved for ${unit} by submission ${sub.ref}.`,
+                )
               : i,
           ),
           submissions: [sub, ...s.submissions],
@@ -653,12 +724,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
                 )?.description
                 items = items.map((i) =>
                   i.id === item.id
-                    ? {
-                        ...i,
-                        status: 'assigned' as ItemStatus,
-                        unit: sub.unit,
-                        data: desc ? { ...i.data, bike: desc } : i.data,
-                      }
+                    ? withHistory(
+                        {
+                          ...i,
+                          status: 'assigned' as ItemStatus,
+                          unit: sub.unit,
+                          data: desc ? { ...i.data, bike: desc } : i.data,
+                        },
+                        `Assigned to ${sub.unit} — ${sub.ref} approved by office.`,
+                      )
                     : i,
                 )
                 assignedLabels.push(item.label)
@@ -676,7 +750,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
                 if (!item || item.unit !== sub.unit) continue
                 items = items.map((i) =>
                   i.id === item.id
-                    ? { ...i, status: 'free' as ItemStatus, unit: null }
+                    ? withHistory(
+                        { ...i, status: 'free' as ItemStatus, unit: null },
+                        `Freed from ${sub.unit} — ${sub.ref} approved by office.`,
+                      )
                     : i,
                 )
                 notes.push(`${regName}: ${item.label} freed from ${sub.unit}.`)
@@ -708,7 +785,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               releaseIds.has(i.id) &&
               i.status === 'reserved' &&
               i.unit === sub.unit
-                ? { ...i, status: 'free' as ItemStatus, unit: null }
+                ? withHistory(
+                    { ...i, status: 'free' as ItemStatus, unit: null },
+                    `Released back to free — ${sub.ref} rejected by office.`,
+                  )
                 : i,
             )
             result = `Released back to free: ${released.join(', ')}.`
@@ -721,6 +801,174 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             x.id === id
               ? { ...x, status: next, officeNote: note, registerResult: result }
               : x,
+          ),
+        }))
+        return null
+      },
+      staffEditSubmission: (id, patch) => {
+        const sub = state.submissions.find((x) => x.id === id)
+        if (!sub) return 'Submission not found.'
+        if (sub.status !== 'new' && sub.status !== 'acknowledged') {
+          return `Only New or Acknowledged submissions can be edited. This one is ${STATUS_LABELS[sub.status]} — correct the register record directly instead.`
+        }
+        const unit = patch.unit.trim()
+        if (!unit) return 'Unit cannot be empty.'
+        const changes: string[] = []
+        if (unit !== sub.unit) changes.push(`Unit corrected ${sub.unit} → ${unit}.`)
+        for (const f of sub.fieldsSnapshot) {
+          if (f.type === 'register_pick' || f.type === 'register_held') continue
+          if (f.type === 'unit' || f.type === 'requester') continue
+          const before = sub.answers[f.id]
+          const after = patch.answers[f.id]
+          if (JSON.stringify(before ?? '') !== JSON.stringify(after ?? '')) {
+            changes.push(
+              `${f.label}: “${displayAnswer(state, f, before)}” → “${displayAnswer(state, f, after)}”.`,
+            )
+          }
+        }
+
+        let items = state.items
+        const pickField = sub.fieldsSnapshot.find(
+          (f) => f.type === 'register_pick' && f.onApprove === 'assign',
+        )
+        let lotRequests = sub.lotRequests
+        const answers: Record<string, Answer> = { ...patch.answers }
+        if (pickField && patch.lotRequests) {
+          const cap = Math.max(pickField.maxPick ?? 1, sub.lotRequests?.length ?? 0)
+          const next = patch.lotRequests
+          if (next.length > cap)
+            return `At most ${cap} lots in one submission. Remove ${next.length - cap}.`
+          if (pickField.required && next.length === 0)
+            return 'At least one lot must stay on this submission. Reject it instead if none should be given.'
+          const ids = next.map((r) => r.itemId)
+          if (new Set(ids).size !== ids.length)
+            return 'The same lot is listed twice.'
+          const beforeIds = new Set((sub.lotRequests ?? []).map((r) => r.itemId))
+          // Validate added lots: must be free (or already reserved for
+          // this submission's unit).
+          for (const r of next) {
+            const item = items.find((i) => i.id === r.itemId)
+            if (!item) return `Lot ${r.label} no longer exists in the register.`
+            if (beforeIds.has(r.itemId)) continue
+            if (item.status !== 'free') {
+              return `${item.label} is ${item.status}${item.unit ? ` for ${item.unit}` : ''} — only free lots can be added here. If it is physically taken but not recorded, correct it in Registers first.`
+            }
+          }
+          const beforeById = new Map(
+            (sub.lotRequests ?? []).map((r) => [r.itemId, r]),
+          )
+          for (const r of next) {
+            const before = beforeById.get(r.itemId)
+            if (!before) changes.push(`Lot ${r.label} added by office.`)
+            else if (before.description !== r.description)
+              changes.push(
+                `${r.label} description: “${before.description || '—'}” → “${r.description || '—'}”.`,
+              )
+          }
+          for (const r of sub.lotRequests ?? []) {
+            if (!ids.includes(r.itemId))
+              changes.push(`Lot ${r.label} removed by office, released to free.`)
+          }
+          // Apply reservation moves.
+          items = items.map((i) => {
+            if (beforeIds.has(i.id) && !ids.includes(i.id)) {
+              return i.status === 'reserved' && i.unit === sub.unit
+                ? withHistory(
+                    { ...i, status: 'free' as ItemStatus, unit: null },
+                    `Released to free — office edited ${sub.ref}.`,
+                  )
+                : i
+            }
+            if (ids.includes(i.id)) {
+              if (i.status === 'free')
+                return withHistory(
+                  { ...i, status: 'reserved' as ItemStatus, unit },
+                  `Reserved for ${unit} — office edited ${sub.ref}.`,
+                )
+              if (i.status === 'reserved' && i.unit !== unit)
+                return withHistory(
+                  { ...i, unit },
+                  `Reservation moved to ${unit} — office edited ${sub.ref}.`,
+                )
+            }
+            return i
+          })
+          lotRequests = next.map((r) => ({
+            ...r,
+            label: items.find((i) => i.id === r.itemId)?.label ?? r.label,
+          }))
+          answers[pickField.id] = ids
+        }
+        const unitField = sub.fieldsSnapshot.find((f) => f.type === 'unit')
+        if (unitField) answers[unitField.id] = unit
+        if (!changes.length) return 'Nothing changed.'
+        const at = nowIso()
+        setState((s) => ({
+          ...s,
+          items,
+          submissions: s.submissions.map((x) =>
+            x.id === id
+              ? {
+                  ...x,
+                  unit,
+                  answers,
+                  lotRequests,
+                  editLog: [
+                    ...(x.editLog ?? []),
+                    ...changes.map((text) => ({ at, text })),
+                  ],
+                }
+              : x,
+          ),
+        }))
+        return null
+      },
+      staffEditItem: (id, patch, actionLabel) => {
+        const item = state.items.find((i) => i.id === id)
+        if (!item) return 'Item not found.'
+        const label = patch.label.trim().toUpperCase()
+        if (!label) return 'Give the item a label.'
+        const clash = state.items.some(
+          (i) =>
+            i.id !== id &&
+            i.registerId === item.registerId &&
+            i.label.toUpperCase() === label,
+        )
+        if (clash) return `${label} already exists in this register.`
+        const needsUnit =
+          patch.status === 'assigned' || patch.status === 'reserved'
+        if (needsUnit && !patch.unit)
+          return 'Choose the unit this is recorded for.'
+        const parts = [
+          `${actionLabel}: ${item.status}${item.unit ? ` (${item.unit})` : ''} → ${patch.status}${needsUnit ? ` (${patch.unit})` : ''}.`,
+        ]
+        if (label !== item.label) parts.push(`Label ${item.label} → ${label}.`)
+        const descBefore = item.data.bike ?? ''
+        const descAfter = patch.data.bike ?? ''
+        if (descBefore !== descAfter)
+          parts.push(`Description: “${descBefore || '—'}” → “${descAfter || '—'}”.`)
+        if ((item.officeNote ?? '') !== patch.officeNote)
+          parts.push(
+            patch.officeNote
+              ? `Office note: “${patch.officeNote}”.`
+              : 'Office note cleared.',
+          )
+        setState((s) => ({
+          ...s,
+          items: s.items.map((i) =>
+            i.id === id
+              ? withHistory(
+                  {
+                    ...i,
+                    label,
+                    status: patch.status,
+                    unit: needsUnit ? patch.unit : null,
+                    data: patch.data,
+                    officeNote: patch.officeNote,
+                  },
+                  parts.join(' '),
+                )
+              : i,
           ),
         }))
         return null

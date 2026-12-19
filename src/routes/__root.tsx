@@ -92,7 +92,10 @@ function Shell() {
       </main>
       <footer className="mx-auto max-w-7xl px-4 pb-8 text-xs text-slate-500">
         Neivio Forms Next prototype — TanStack Start + shadcn. No login, no
-        backend; state lives in localStorage.
+        backend; state lives in localStorage. Office edit actions (approvals,
+        registers) are shown to everyone in this demo — the real version
+        gates them to condo manager / site staff roles; residents only fill
+        forms.
       </footer>
     </div>
   )

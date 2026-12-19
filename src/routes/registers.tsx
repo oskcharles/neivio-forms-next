@@ -1,6 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { Download, FileSpreadsheet, ListPlus, Pencil, Plus, Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Button } from '#/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '#/components/ui/card'
 import { Input } from '#/components/ui/input'
@@ -36,18 +36,65 @@ import {
   type ParsedLabels,
 } from '#/lib/importLots'
 import { Textarea } from '#/components/ui/textarea'
-import { ItemStatusBadge, PageHeading } from '#/lib/ui'
+import { ItemStatusBadge, PageHeading, formatDate } from '#/lib/ui'
 
-export const Route = createFileRoute('/registers')({ component: RegistersPage })
+export const Route = createFileRoute('/registers')({
+  component: RegistersPage,
+  validateSearch: (s: Record<string, unknown>): { editItem?: string; taken?: string } => ({
+    editItem: s.editItem != null ? String(s.editItem) : undefined,
+    taken: s.taken != null ? String(s.taken) : undefined,
+  }),
+})
 
 const STATUSES: ItemStatus[] = ['free', 'reserved', 'assigned', 'lost', 'retired']
 
 function RegistersPage() {
-  const { state, saveRegister, deleteRegister, saveItem, deleteItem, addItemsBulk } =
-    useStore()
-  const [selectedId, setSelectedId] = useState<string>('reg-bicycle')
-  const [editingItem, setEditingItem] = useState<RegisterItem | null>(null)
+  const {
+    state,
+    saveRegister,
+    deleteRegister,
+    saveItem,
+    staffEditItem,
+    deleteItem,
+    addItemsBulk,
+  } = useStore()
+  const search = Route.useSearch()
+  const [selectedId, setSelectedId] = useState<string>(
+    () =>
+      state.items.find((i) => i.id === search.editItem)?.registerId ??
+      'reg-bicycle',
+  )
+  const [editingItem, setEditingItem] = useState<RegisterItem | null>(() => {
+    const target = search.editItem
+      ? state.items.find((i) => i.id === search.editItem)
+      : undefined
+    return target ? structuredClone(target) : null
+  })
+  const [editMode, setEditMode] = useState<'edit' | 'taken' | 'release'>(
+    search.taken === '1' ? 'taken' : 'edit',
+  )
   const [showRegisterForm, setShowRegisterForm] = useState(false)
+  const [notice, setNotice] = useState('')
+
+  const openItem = (item: RegisterItem, mode: 'edit' | 'taken' | 'release') => {
+    setSelectedId(item.registerId)
+    setEditingItem(structuredClone(item))
+    setEditMode(mode)
+    setNotice('')
+  }
+
+  // Deep link for demos/screenshots: ?editItem=<id>&taken=1 opens the
+  // staff editor for that lot once data is present.
+  const [deepLinked, setDeepLinked] = useState(false)
+  useEffect(() => {
+    if (deepLinked || !search.editItem) return
+    const target = state.items.find((i) => i.id === search.editItem)
+    if (target) {
+      setDeepLinked(true)
+      openItem(target, search.taken === '1' ? 'taken' : 'edit')
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.items, search.editItem, search.taken, deepLinked])
 
   const register =
     state.registers.find((r) => r.id === selectedId) ?? state.registers[0]
@@ -61,7 +108,7 @@ function RegistersPage() {
     <div className="space-y-6">
       <PageHeading
         title="Registers"
-        intro="Numbered inventory the office hands out — bicycle lots, carpark lots, access cards. Forms pick from a register; approval assigns the item to a unit."
+        intro="Numbered inventory the office hands out — bicycle lots, carpark lots, access cards. Forms pick from a register; approval assigns the item to a unit. Condo manager / site staff can also correct a record directly — e.g. a lot physically taken but never recorded."
         action={
           <Button onClick={() => setShowRegisterForm((v) => !v)}>
             <Plus /> New register
@@ -137,7 +184,8 @@ function RegistersPage() {
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() =>
+                      onClick={() => {
+                        setEditMode('edit')
                         setEditingItem({
                           id: uid('item'),
                           registerId: register.id,
@@ -146,7 +194,7 @@ function RegistersPage() {
                           unit: null,
                           data: {},
                         })
-                      }
+                      }}
                     >
                       <Plus /> Add {register.itemNoun}
                     </Button>
@@ -200,11 +248,32 @@ function RegistersPage() {
                             </TableCell>
                           ))}
                           <TableCell className="text-right">
+                            {i.status !== 'assigned' ? (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="mr-1"
+                                onClick={() => openItem(i, 'taken')}
+                              >
+                                Record as taken
+                              </Button>
+                            ) : null}
+                            {i.status === 'assigned' ||
+                            i.status === 'reserved' ? (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="mr-1"
+                                onClick={() => openItem(i, 'release')}
+                              >
+                                Release
+                              </Button>
+                            ) : null}
                             <Button
                               variant="ghost"
                               size="sm"
                               aria-label={`Edit ${i.label}`}
-                              onClick={() => setEditingItem(structuredClone(i))}
+                              onClick={() => openItem(i, 'edit')}
                             >
                               <Pencil />
                             </Button>
@@ -228,14 +297,41 @@ function RegistersPage() {
               </CardContent>
             </Card>
 
+            {notice ? (
+              <p className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
+                {notice}
+              </p>
+            ) : null}
             {editingItem && editingItem.registerId === register.id ? (
               <ItemForm
-                key={editingItem.id}
+                key={`${editingItem.id}-${editMode}`}
                 register={register}
                 initial={editingItem}
-                onSave={(item) => {
-                  saveItem(item)
+                mode={editMode}
+                isNew={!state.items.some((i) => i.id === editingItem.id)}
+                onSave={(item, actionLabel) => {
+                  if (state.items.some((i) => i.id === item.id)) {
+                    const err = staffEditItem(
+                      item.id,
+                      {
+                        label: item.label,
+                        status: item.status,
+                        unit: item.unit,
+                        data: item.data,
+                        officeNote: item.officeNote ?? '',
+                      },
+                      actionLabel,
+                    )
+                    if (err) return err
+                    setNotice(
+                      `${item.label} updated by office. The change is in its history.`,
+                    )
+                  } else {
+                    saveItem(item)
+                    setNotice(`${item.label} added.`)
+                  }
                   setEditingItem(null)
+                  return null
                 }}
                 onCancel={() => setEditingItem(null)}
               />
@@ -421,26 +517,61 @@ function RegisterForm({
 function ItemForm({
   register,
   initial,
+  mode,
+  isNew,
   onSave,
   onCancel,
 }: {
   register: RegisterDef
   initial: RegisterItem
-  onSave: (i: RegisterItem) => void
+  mode: 'edit' | 'taken' | 'release'
+  isNew: boolean
+  onSave: (i: RegisterItem, actionLabel: string) => string | null
   onCancel: () => void
 }) {
   const [label, setLabel] = useState(initial.label)
-  const [status, setStatus] = useState<ItemStatus>(initial.status)
+  const [status, setStatus] = useState<ItemStatus>(
+    mode === 'taken'
+      ? 'assigned'
+      : mode === 'release'
+        ? 'free'
+        : initial.status,
+  )
   const [unit, setUnit] = useState<string>(initial.unit ?? DEMO_UNITS[0])
   const [data, setData] = useState<Record<string, string>>(initial.data)
+  const [officeNote, setOfficeNote] = useState(initial.officeNote ?? '')
+  const [confirmedOverride, setConfirmedOverride] = useState(false)
   const [error, setError] = useState('')
+
+  const overriding =
+    !isNew &&
+    (initial.status === 'assigned' || initial.status === 'reserved') &&
+    (status !== initial.status ||
+      ((status === 'assigned' || status === 'reserved') &&
+        unit !== initial.unit))
+  const title = isNew
+    ? `Add a ${register.itemNoun}`
+    : mode === 'taken'
+      ? `Record ${initial.label} as taken (office)`
+      : mode === 'release'
+        ? `Release ${initial.label} back to free (office)`
+        : `Edit ${initial.label} (office)`
+  const actionLabel =
+    mode === 'taken'
+      ? 'Recorded as taken by office'
+      : mode === 'release'
+        ? 'Released by office'
+        : 'Edited by office'
 
   return (
     <Card>
       <CardHeader className="pb-2">
-        <CardTitle className="text-base">
-          {initial.label ? `Edit ${initial.label}` : `Add a ${register.itemNoun}`}
-        </CardTitle>
+        <CardTitle className="text-base">{title}</CardTitle>
+        <p className="text-sm text-slate-500">
+          {mode === 'taken'
+            ? `Use this when the ${register.itemNoun} is physically taken but was never recorded. Pick the unit and describe what is there — no resident form needed.`
+            : 'Condo manager / site staff correction. Every change is written to this record’s history below.'}
+        </p>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="grid gap-4 md:grid-cols-3">
@@ -456,7 +587,7 @@ function ItemForm({
             <Label htmlFor="item-status">Status</Label>
             <Select value={status} onValueChange={(v) => setStatus(v as ItemStatus)}>
               <SelectTrigger id="item-status" className="w-full">
-                <SelectValue />
+                <SelectValue>{status}</SelectValue>
               </SelectTrigger>
               <SelectContent>
                 {STATUSES.map((s) => (
@@ -469,10 +600,12 @@ function ItemForm({
           </div>
           {status === 'assigned' || status === 'reserved' ? (
             <div className="space-y-1.5">
-              <Label htmlFor="item-unit">Assigned to unit (demo)</Label>
+              <Label htmlFor="item-unit">
+                {mode === 'taken' ? 'Taken by unit (demo)' : 'Assigned to unit (demo)'}
+              </Label>
               <Select value={unit} onValueChange={setUnit}>
                 <SelectTrigger id="item-unit" className="w-full">
-                  <SelectValue />
+                  <SelectValue>{unit} (demo)</SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   {DEMO_UNITS.map((u) => (
@@ -496,7 +629,9 @@ function ItemForm({
                     onValueChange={(v) => setData({ ...data, [f.id]: v })}
                   >
                     <SelectTrigger id={`item-${f.id}`} className="w-full">
-                      <SelectValue placeholder="Choose" />
+                      <SelectValue placeholder="Choose">
+                        {data[f.id] || undefined}
+                      </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
                       {f.options.map((o) => (
@@ -518,6 +653,57 @@ function ItemForm({
             ))}
           </div>
         ) : null}
+        <div className="space-y-1.5">
+          <Label htmlFor="item-office-note">Office note (holder / staff note)</Label>
+          <Textarea
+            id="item-office-note"
+            rows={2}
+            placeholder="e.g. Seen at rack 19 Dec, owner confirmed at office counter (demo)."
+            value={officeNote}
+            onChange={(e) => setOfficeNote(e.target.value)}
+          />
+        </div>
+        {overriding ? (
+          <div className="space-y-2 rounded-md border border-amber-300 bg-amber-50 p-3">
+            <p className="text-sm font-semibold text-amber-900">
+              Warning: {initial.label} is currently {initial.status}
+              {initial.unit ? ` for ${initial.unit}` : ''}. Saving will
+              override that record
+              {status === 'free'
+                ? ' and make it free for anyone to pick'
+                : (status === 'assigned' || status === 'reserved') &&
+                    unit !== initial.unit
+                  ? ` and move it to ${unit}`
+                  : ''}
+              .
+            </p>
+            <label className="flex items-center gap-2 text-sm text-amber-900">
+              <input
+                type="checkbox"
+                checked={confirmedOverride}
+                onChange={(e) => setConfirmedOverride(e.target.checked)}
+              />
+              Yes, I checked — override the existing record.
+            </label>
+          </div>
+        ) : null}
+        {initial.history?.length ? (
+          <div className="rounded-md border border-slate-200 bg-slate-50 p-3">
+            <p className="text-sm font-semibold text-[#0F2D5C]">
+              History of {initial.label}
+            </p>
+            <ul className="mt-1.5 space-y-1 text-sm text-slate-700">
+              {[...initial.history].reverse().map((h, n) => (
+                <li key={n}>
+                  <span className="text-xs text-slate-500">
+                    {formatDate(h.at)}
+                  </span>{' '}
+                  {h.text}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
         {error ? (
           <p role="alert" className="text-sm font-medium text-red-700">
             {error}
@@ -525,19 +711,32 @@ function ItemForm({
         ) : null}
         <div className="flex gap-2">
           <Button
+            disabled={overriding && !confirmedOverride}
             onClick={() => {
               if (!label.trim())
                 return setError(`Give the ${register.itemNoun} a label.`)
-              onSave({
-                ...initial,
-                label: label.trim().toUpperCase(),
-                status,
-                unit: status === 'assigned' || status === 'reserved' ? unit : null,
-                data,
-              })
+              const err = onSave(
+                {
+                  ...initial,
+                  label: label.trim().toUpperCase(),
+                  status,
+                  unit:
+                    status === 'assigned' || status === 'reserved'
+                      ? unit
+                      : null,
+                  data,
+                  officeNote,
+                },
+                actionLabel,
+              )
+              setError(err ?? '')
             }}
           >
-            Save {register.itemNoun}
+            {mode === 'taken'
+              ? `Record ${label || register.itemNoun} as taken`
+              : mode === 'release'
+                ? `Release ${label || register.itemNoun}`
+                : `Save ${register.itemNoun}`}
           </Button>
           <Button variant="outline" onClick={onCancel}>
             Cancel

@@ -154,6 +154,11 @@ function RecordsPage() {
                     </TableCell>
                     <TableCell>
                       <StatusBadge status={s.status} />
+                      {s.editLog?.length ? (
+                        <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">
+                          Edited by office
+                        </span>
+                      ) : null}
                     </TableCell>
                     <TableCell className="text-slate-600">
                       {s.registerResult || '—'}
@@ -201,7 +206,15 @@ function RecordsPage() {
                       <ItemStatusBadge status={i.status} />
                     </TableCell>
                     <TableCell className="text-slate-600">
-                      {Object.values(i.data).filter(Boolean).join(', ') || '—'}
+                      {[
+                        Object.values(i.data).filter(Boolean).join(', '),
+                        i.officeNote ? `Office: ${i.officeNote}` : '',
+                        i.history?.length
+                          ? `Last: ${i.history[i.history.length - 1].text}`
+                          : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ') || '—'}
                     </TableCell>
                   </TableRow>
                 ))}
