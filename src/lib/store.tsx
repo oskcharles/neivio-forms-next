@@ -277,7 +277,52 @@ export interface Template {
   description: string
   category: string
   needsRegister: string
+  /** Extra search words (synonyms residents/office might type). */
+  keywords: string
+  /** Demo usage count, for "Popular" sort. Invented demo numbers. */
+  uses: number
+  /** ISO date added, for "Newest" sort. */
+  addedAt: string
+  /** Register to create on first use if the demo state lacks it. */
+  registerSeed?: { register: RegisterDef; items: RegisterItem[] }
   build: () => FormDef
+}
+
+/** Shorthand for a template whose form starts with name + unit. */
+function simpleTemplate(t: {
+  key: string
+  title: string
+  description: string
+  category: string
+  keywords: string
+  uses: number
+  addedAt: string
+  formDescription: string
+  fields: FormField[]
+}): Template {
+  return {
+    key: t.key,
+    title: t.title,
+    description: t.description,
+    category: t.category,
+    needsRegister: '',
+    keywords: t.keywords,
+    uses: t.uses,
+    addedAt: t.addedAt,
+    build: () => ({
+      id: uid('form'),
+      title: t.title,
+      description: t.formDescription,
+      category: t.category,
+      active: true,
+      sourceTemplate: t.title,
+      fields: [
+        field('requester', 'requester', 'Your name'),
+        field('unit', 'unit', 'Your unit'),
+        ...t.fields,
+      ],
+    }),
+  }
 }
 
 export const TEMPLATES: Template[] = [
@@ -288,6 +333,9 @@ export const TEMPLATES: Template[] = [
       'Resident picks up to 8 free bicycle lots in one go. Lots are reserved on submit; on approval they are assigned to the unit.',
     category: 'Parking & lots',
     needsRegister: 'Bicycle lots',
+    keywords: 'bike cycling rack lot register',
+    uses: 42,
+    addedAt: '2026-11-02',
     build: () => ({
       id: uid('form'),
       title: 'Bicycle lot application',
@@ -319,6 +367,9 @@ export const TEMPLATES: Template[] = [
       'Scope, contractor and dates for office approval before work starts.',
     category: 'Renovation',
     needsRegister: '',
+    keywords: 'reno hacking contractor permit works',
+    uses: 18,
+    addedAt: '2026-11-05',
     build: () => ({
       id: uid('form'),
       title: 'Renovation request',
@@ -347,6 +398,9 @@ export const TEMPLATES: Template[] = [
       'Book the service lift. Move-out can free register items the unit holds.',
     category: 'Moving',
     needsRegister: 'Bicycle lots',
+    keywords: 'lift booking move in out shifting',
+    uses: 25,
+    addedAt: '2026-11-09',
     build: () => ({
       id: uid('form'),
       title: 'Move-in / move-out booking',
@@ -378,13 +432,16 @@ export const TEMPLATES: Template[] = [
     key: 'feedback',
     title: 'Feedback',
     description: 'General feedback to the management office.',
-    category: 'General',
+    category: 'Admin',
     needsRegister: '',
+    keywords: 'complaint compliment suggestion noise cleanliness',
+    uses: 57,
+    addedAt: '2026-10-20',
     build: () => ({
       id: uid('form'),
       title: 'Feedback',
       description: 'Tell the office what is working and what is not.',
-      category: 'General',
+      category: 'Admin',
       active: true,
       sourceTemplate: 'Feedback',
       fields: [
@@ -401,6 +458,280 @@ export const TEMPLATES: Template[] = [
       ],
     }),
   },
+  {
+    key: 'carpark-season',
+    title: 'Carpark season parking',
+    description:
+      'Apply for a season carpark lot. Pick a free lot; assigned to your unit on approval.',
+    category: 'Parking & lots',
+    needsRegister: 'Carpark lots',
+    keywords: 'car vehicle season parking lot plate',
+    uses: 34,
+    addedAt: '2026-11-12',
+    build: () => ({
+      id: uid('form'),
+      title: 'Carpark season parking',
+      description: 'Apply for a season carpark lot for your vehicle.',
+      category: 'Parking & lots',
+      active: true,
+      sourceTemplate: 'Carpark season parking',
+      fields: [
+        field('requester', 'requester', 'Your name'),
+        field('unit', 'unit', 'Your unit'),
+        field('lot', 'register_pick', 'Choose a free carpark lot', {
+          required: true,
+          registerId: 'reg-carpark',
+          onApprove: 'assign',
+          maxPick: 1,
+          help: 'Only free lots are shown. Reserved for your unit while the office decides.',
+        }),
+        field('plate', 'text', 'Vehicle plate number', { required: true }),
+        field('vehicle', 'text', 'Vehicle make and colour', { required: true }),
+      ],
+    }),
+  },
+  {
+    key: 'ev-charging',
+    title: 'EV charging bay application',
+    description:
+      'Apply for an EV charging bay from the EV bays register (created on first use).',
+    category: 'Parking & lots',
+    needsRegister: 'EV charging bays',
+    keywords: 'electric vehicle ev charger charging bay',
+    uses: 9,
+    addedAt: '2026-12-10',
+    registerSeed: {
+      register: {
+        id: 'reg-ev',
+        name: 'EV charging bays',
+        itemNoun: 'bay',
+        description: 'Numbered EV charging bays (demo).',
+        fields: [
+          { id: 'level', label: 'Level', type: 'select', options: ['B1', 'B2'] },
+          { id: 'plate', label: 'Vehicle plate', type: 'text', options: [] },
+        ],
+      },
+      items: ['EV-01', 'EV-02', 'EV-03', 'EV-04', 'EV-05', 'EV-06'].map(
+        (label, n) => ({
+          id: `item-ev0${n + 1}`,
+          registerId: 'reg-ev',
+          label,
+          status: n === 0 ? ('assigned' as ItemStatus) : ('free' as ItemStatus),
+          unit: n === 0 ? '#05-04' : null,
+          data: { level: n < 3 ? 'B1' : 'B2', plate: n === 0 ? 'SEV1234A (demo)' : '' },
+        }),
+      ),
+    },
+    build: () => ({
+      id: uid('form'),
+      title: 'EV charging bay application',
+      description: 'Apply for an EV charging bay for your electric vehicle.',
+      category: 'Parking & lots',
+      active: true,
+      sourceTemplate: 'EV charging bay application',
+      fields: [
+        field('requester', 'requester', 'Your name'),
+        field('unit', 'unit', 'Your unit'),
+        field('bay', 'register_pick', 'Choose a free EV bay', {
+          required: true,
+          registerId: 'reg-ev',
+          onApprove: 'assign',
+          maxPick: 1,
+          help: 'Only free bays are shown. Reserved while the office decides.',
+        }),
+        field('plate', 'text', 'Vehicle plate number', { required: true }),
+      ],
+    }),
+  },
+  simpleTemplate({
+    key: 'function-room',
+    title: 'Function room booking',
+    description: 'Book the function room: date, session, expected guests.',
+    category: 'Facilities',
+    keywords: 'party hall event room booking guests',
+    uses: 31,
+    addedAt: '2026-11-15',
+    formDescription: 'Book the function room for your event.',
+    fields: [
+      field('date', 'date', 'Date', { required: true }),
+      field('session', 'select', 'Session', {
+        required: true,
+        options: ['Morning 9am–1pm', 'Afternoon 2pm–6pm', 'Evening 7pm–11pm'],
+      }),
+      field('guests', 'number', 'Expected number of guests', { required: true }),
+      field('purpose', 'text', 'Purpose (e.g. birthday)', { required: true }),
+    ],
+  }),
+  simpleTemplate({
+    key: 'bbq-pit',
+    title: 'BBQ pit booking',
+    description: 'Book a BBQ pit: date, session, pit preference.',
+    category: 'Facilities',
+    keywords: 'barbecue bbq pit grill party',
+    uses: 28,
+    addedAt: '2026-11-16',
+    formDescription: 'Book a BBQ pit.',
+    fields: [
+      field('date', 'date', 'Date', { required: true }),
+      field('session', 'select', 'Session', {
+        required: true,
+        options: ['Day 10am–4pm', 'Evening 5pm–11pm'],
+      }),
+      field('pit', 'select', 'Pit preference', {
+        required: true,
+        options: ['Pit 1', 'Pit 2', 'No preference'],
+      }),
+      field('guests', 'number', 'Expected number of guests'),
+    ],
+  }),
+  simpleTemplate({
+    key: 'tennis-court',
+    title: 'Tennis court booking',
+    description: 'Book the tennis court by date and hour.',
+    category: 'Facilities',
+    keywords: 'tennis court sport booking hour',
+    uses: 22,
+    addedAt: '2026-11-20',
+    formDescription: 'Book the tennis court.',
+    fields: [
+      field('date', 'date', 'Date', { required: true }),
+      field('hour', 'select', 'Start time', {
+        required: true,
+        options: ['7am', '8am', '9am', '5pm', '6pm', '7pm', '8pm'],
+      }),
+      field('players', 'number', 'Number of players'),
+    ],
+  }),
+  simpleTemplate({
+    key: 'gym-induction',
+    title: 'Gym induction registration',
+    description: 'Register for the compulsory gym induction session.',
+    category: 'Facilities',
+    keywords: 'gym fitness induction workout exercise',
+    uses: 12,
+    addedAt: '2026-12-01',
+    formDescription: 'Register for a gym induction session.',
+    fields: [
+      field('date', 'date', 'Preferred date', { required: true }),
+      field('session', 'select', 'Session', {
+        required: true,
+        options: ['Weekday evening', 'Saturday morning'],
+      }),
+      field('agree', 'checkbox', 'I agree to the gym rules', { required: true }),
+    ],
+  }),
+  simpleTemplate({
+    key: 'contractor-registration',
+    title: 'Contractor registration',
+    description: 'Register your contractor and workers before works begin.',
+    category: 'Renovation',
+    keywords: 'contractor workers register reno id passes',
+    uses: 15,
+    addedAt: '2026-11-25',
+    formDescription: 'Register your contractor before work starts.',
+    fields: [
+      field('company', 'text', 'Contractor company', { required: true }),
+      field('person', 'text', 'Person in charge', { required: true }),
+      field('phone', 'text', 'Contact number', { required: true }),
+      field('workers', 'number', 'Number of workers', { required: true }),
+      field('start', 'date', 'Start date', { required: true }),
+      field('end', 'date', 'End date', { required: true }),
+    ],
+  }),
+  simpleTemplate({
+    key: 'bulky-disposal',
+    title: 'Bulky item disposal',
+    description: 'Book bulky waste collection: item, date, pickup point.',
+    category: 'Moving',
+    keywords: 'bulky disposal sofa mattress furniture throw collection',
+    uses: 19,
+    addedAt: '2026-11-28',
+    formDescription: 'Book a bulky item disposal slot.',
+    fields: [
+      field('item', 'text', 'Item to dispose (e.g. 3-seater sofa)', { required: true }),
+      field('date', 'date', 'Preferred collection date', { required: true }),
+      field('point', 'select', 'Pickup point', {
+        required: true,
+        options: ['Loading bay', 'Bulky waste area', 'Unit door (fee applies)'],
+      }),
+    ],
+  }),
+  simpleTemplate({
+    key: 'incident-report',
+    title: 'Incident report',
+    description: 'Report damage, leaks, or safety incidents to the office.',
+    category: 'Admin',
+    keywords: 'incident damage leak safety report broken',
+    uses: 26,
+    addedAt: '2026-11-08',
+    formDescription: 'Report an incident to the management office.',
+    fields: [
+      field('where', 'text', 'Where did it happen?', { required: true }),
+      field('when', 'date', 'Date it happened', { required: true }),
+      field('what', 'textarea', 'What happened?', { required: true }),
+      field('urgent', 'select', 'Is anyone in danger now?', {
+        required: true,
+        options: ['No', 'Yes — call the office/security now as well'],
+      }),
+    ],
+  }),
+  simpleTemplate({
+    key: 'access-card',
+    title: 'Access card application',
+    description: 'Apply for or replace a resident access card / fob.',
+    category: 'Admin',
+    keywords: 'access card fob key replacement lost',
+    uses: 38,
+    addedAt: '2026-11-03',
+    formDescription: 'Apply for an access card.',
+    fields: [
+      field('kind', 'select', 'New card or replacement?', {
+        required: true,
+        options: ['New', 'Replacement (lost)', 'Replacement (faulty)'],
+      }),
+      field('holder', 'text', 'Card holder name', { required: true }),
+      field('relation', 'select', 'Holder is', {
+        required: true,
+        options: ['Owner', 'Tenant', 'Family member', 'Helper'],
+      }),
+    ],
+  }),
+  simpleTemplate({
+    key: 'pet-registration',
+    title: 'Pet registration',
+    description: 'Register your dog or cat with the management office.',
+    category: 'Admin',
+    keywords: 'pet dog cat register animal licence',
+    uses: 14,
+    addedAt: '2026-12-05',
+    formDescription: 'Register your pet.',
+    fields: [
+      field('pet', 'select', 'Pet type', {
+        required: true,
+        options: ['Dog', 'Cat', 'Other'],
+      }),
+      field('breed', 'text', 'Breed', { required: true }),
+      field('licence', 'text', 'Licence number (dogs)'),
+      field('agree', 'checkbox', 'I agree to leash and clean up after my pet', {
+        required: true,
+      }),
+    ],
+  }),
+  simpleTemplate({
+    key: 'mailing-address',
+    title: 'Mailing address change',
+    description: 'Update where maintenance bills and notices are sent.',
+    category: 'Admin',
+    keywords: 'mailing address change bills notices correspondence',
+    uses: 8,
+    addedAt: '2026-12-12',
+    formDescription: 'Tell the office your new mailing address.',
+    fields: [
+      field('address', 'textarea', 'New mailing address', { required: true }),
+      field('email', 'text', 'Email for e-bills (optional)'),
+      field('from', 'date', 'Effective from', { required: true }),
+    ],
+  }),
 ]
 
 function seed(): State {
@@ -418,6 +749,16 @@ function seed(): State {
       fields: [
         { id: 'zone', label: 'Zone', type: 'select', options: ['Basement A', 'Basement B'] },
         { id: 'bike', label: 'Bicycle description', type: 'text', options: [] },
+      ],
+    },
+    {
+      id: 'reg-ev',
+      name: 'EV charging bays',
+      itemNoun: 'bay',
+      description: 'Numbered EV charging bays (demo).',
+      fields: [
+        { id: 'level', label: 'Level', type: 'select', options: ['B1', 'B2'] },
+        { id: 'plate', label: 'Vehicle plate', type: 'text', options: [] },
       ],
     },
     {
@@ -463,6 +804,12 @@ function seed(): State {
         bike: '',
       })
     }),
+    item('item-ev01', 'reg-ev', 'EV-01', 'assigned', '#05-04', { level: 'B1', plate: 'SEV1234A (demo)' }),
+    item('item-ev02', 'reg-ev', 'EV-02', 'free', null, { level: 'B1', plate: '' }),
+    item('item-ev03', 'reg-ev', 'EV-03', 'free', null, { level: 'B1', plate: '' }),
+    item('item-ev04', 'reg-ev', 'EV-04', 'free', null, { level: 'B2', plate: '' }),
+    item('item-ev05', 'reg-ev', 'EV-05', 'free', null, { level: 'B2', plate: '' }),
+    item('item-ev06', 'reg-ev', 'EV-06', 'free', null, { level: 'B2', plate: '' }),
     item('item-p01', 'reg-carpark', 'P1-01', 'assigned', '#08-02', { level: 'B1', plate: 'SXX1234A (demo)' }),
     item('item-p02', 'reg-carpark', 'P1-02', 'free', null, { level: 'B1', plate: '' }),
     item('item-p03', 'reg-carpark', 'P1-03', 'free', null, { level: 'B1', plate: '' }),
@@ -673,7 +1020,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       state,
       useTemplate: (t) => {
         const form = t.build()
-        setState((s) => ({ ...s, forms: [form, ...s.forms] }))
+        setState((s) => {
+          const seedReg =
+            t.registerSeed &&
+            !s.registers.some((r) => r.id === t.registerSeed!.register.id)
+              ? t.registerSeed
+              : null
+          return {
+            ...s,
+            forms: [form, ...s.forms],
+            registers: seedReg
+              ? [...s.registers, seedReg.register]
+              : s.registers,
+            items: seedReg ? [...s.items, ...seedReg.items] : s.items,
+          }
+        })
         return form.id
       },
       createBlankForm: () => {
