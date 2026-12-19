@@ -20,12 +20,21 @@ import {
 } from '#/components/ui/table'
 import {
   DEMO_UNITS,
+  can,
+  currentPerson,
+  roleOf,
   STATUS_LABELS,
   displayAnswer,
   useStore,
   type SubmissionStatus,
 } from '#/lib/store'
-import { ItemStatusBadge, PageHeading, StatusBadge, formatDate } from '#/lib/ui'
+import {
+  ItemStatusBadge,
+  NoAccess,
+  PageHeading,
+  StatusBadge,
+  formatDate,
+} from '#/lib/ui'
 
 export const Route = createFileRoute('/records')({ component: RecordsPage })
 
@@ -34,6 +43,16 @@ function RecordsPage() {
   const [search, setSearch] = useState('')
   const [unit, setUnit] = useState('all')
   const [status, setStatus] = useState('all')
+
+  if (!can(state, 'records.view')) {
+    return (
+      <NoAccess
+        title="Office records"
+        roleName={roleOf(state, currentPerson(state))?.name ?? 'none'}
+        needs="View office records"
+      />
+    )
+  }
 
   const q = search.trim().toLowerCase()
   const submissions = state.submissions

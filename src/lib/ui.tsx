@@ -33,6 +33,33 @@ export function PageHeading({
   )
 }
 
+/** Plain note when the current role cannot use a page/action. */
+export function NoAccess({
+  title,
+  roleName,
+  needs,
+}: {
+  title: string
+  roleName: string
+  needs: string
+}) {
+  return (
+    <div className="mx-auto max-w-2xl space-y-4">
+      <PageHeading title={title} intro="" />
+      <div className="rounded-lg border border-amber-300 bg-amber-50 p-5 text-sm leading-6 text-amber-950">
+        <p className="font-semibold">
+          Your role ({roleName}) cannot use this.
+        </p>
+        <p className="mt-1">
+          This needs the “{needs}” permission. Switch “Viewing as” in the top
+          bar to a person whose role has it, or ask an Admin to tick it for
+          your role under Roles (setup).
+        </p>
+      </div>
+    </div>
+  )
+}
+
 const STATUS_STYLES: Record<SubmissionStatus, string> = {
   new: 'bg-[#C8922A] text-white',
   acknowledged: 'bg-[#1A4F8A] text-white',

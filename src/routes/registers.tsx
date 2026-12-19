@@ -22,6 +22,9 @@ import {
 } from '#/components/ui/table'
 import {
   DEMO_UNITS,
+  can,
+  currentPerson,
+  roleOf,
   uid,
   useStore,
   type ItemStatus,
@@ -36,7 +39,7 @@ import {
   type ParsedLabels,
 } from '#/lib/importLots'
 import { Textarea } from '#/components/ui/textarea'
-import { ItemStatusBadge, PageHeading, formatDate } from '#/lib/ui'
+import { ItemStatusBadge, NoAccess, PageHeading, formatDate } from '#/lib/ui'
 
 export const Route = createFileRoute('/registers')({
   component: RegistersPage,
@@ -103,6 +106,16 @@ function RegistersPage() {
         .filter((i) => i.registerId === register.id)
         .sort((a, b) => a.label.localeCompare(b.label))
     : []
+
+  if (!can(state, 'registers.manage')) {
+    return (
+      <NoAccess
+        title="Registers"
+        roleName={roleOf(state, currentPerson(state))?.name ?? 'none'}
+        needs="Manage registers"
+      />
+    )
+  }
 
   return (
     <div className="space-y-6">

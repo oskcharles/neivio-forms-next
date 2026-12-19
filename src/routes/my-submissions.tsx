@@ -4,7 +4,10 @@ import { Button } from '#/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '#/components/ui/card'
 import {
   DEMO_UNITS,
+  can,
+  currentPerson,
   displayAnswer,
+  roleOf,
   useStore,
   type LotRequest,
   type RegisterItem,
@@ -12,7 +15,7 @@ import {
   type Submission,
   type SubmissionStatus,
 } from '#/lib/store'
-import { PageHeading, StatusBadge, formatDate } from '#/lib/ui'
+import { NoAccess, PageHeading, StatusBadge, formatDate } from '#/lib/ui'
 
 export const Route = createFileRoute('/my-submissions')({
   component: MySubmissionsPage,
@@ -387,8 +390,19 @@ function SubmissionCard({
 function MySubmissionsPage() {
   const { state } = useStore()
   const { ref } = Route.useSearch()
+  const me = currentPerson(state)
+  const myUnit = me.unit ?? DEMO_UNIT
+  if (!can(state, 'forms.fill')) {
+    return (
+      <NoAccess
+        title="My submissions"
+        roleName={roleOf(state, me)?.name ?? 'none'}
+        needs="Fill forms"
+      />
+    )
+  }
   const mine = state.submissions
-    .filter((s) => s.unit === DEMO_UNIT)
+    .filter((s) => s.unit === myUnit)
     .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''))
   const openCount = mine.filter(
     (s) => s.status === 'new' || s.status === 'acknowledged',
@@ -398,7 +412,7 @@ function MySubmissionsPage() {
     <div className="mx-auto max-w-3xl space-y-5">
       <PageHeading
         title="My submissions"
-        intro={`Resident view (demo) — you are signed in as unit ${DEMO_UNIT}. Track each form you sent: where it is, what the office decided, and what happened to the lots you picked. You cannot edit a submission here; contact the office if something is wrong.`}
+        intro={`Resident view (demo) — you are viewing as ${me.name}, unit ${myUnit}. Track each form you sent: where it is, what the office decided, and what happened to the lots you picked. You cannot edit a submission here; contact the office if something is wrong.`}
         action={
           <Button asChild>
             <Link to="/forms">Fill a form</Link>
@@ -409,7 +423,7 @@ function MySubmissionsPage() {
       {mine.length === 0 ? (
         <div className="rounded-lg border border-dashed border-slate-300 bg-white p-8 text-center">
           <p className="font-semibold text-[#0F2D5C]">
-            No submissions yet for unit {DEMO_UNIT} (demo).
+            No submissions yet for unit {myUnit} (demo).
           </p>
           <p className="mx-auto mt-1 max-w-md text-sm text-slate-600">
             When you send a form, it will appear here so you can follow it
@@ -423,7 +437,7 @@ function MySubmissionsPage() {
         <>
           <p className="text-sm text-slate-600">
             {mine.length} submission{mine.length === 1 ? '' : 's'} for unit{' '}
-            {DEMO_UNIT} (demo)
+            {myUnit} (demo)
             {openCount
               ? ` — ${openCount} still with the office.`
               : ' — none waiting on the office.'}{' '}

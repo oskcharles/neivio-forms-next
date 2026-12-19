@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import {
   HeadContent,
   Link,
@@ -5,7 +6,14 @@ import {
   Scripts,
   createRootRoute,
 } from '@tanstack/react-router'
-import { StoreProvider, useStore } from '#/lib/store'
+import {
+  StoreProvider,
+  can,
+  currentPerson,
+  roleOf,
+  useStore,
+  type Permission,
+} from '#/lib/store'
 import appCss from '../styles.css?url'
 
 export const Route = createRootRoute({
@@ -35,17 +43,39 @@ function RootDocument({ children }: { children: React.ReactNode }) {
   )
 }
 
-const NAV = [
+const NAV: Array<{
+  to: string
+  label: string
+  needs?: Permission[]
+}> = [
   { to: '/', label: 'Dashboard' },
-  { to: '/forms', label: 'Forms' },
-  { to: '/my-submissions', label: 'My submissions (resident)' },
-  { to: '/registers', label: 'Registers' },
-  { to: '/approvals', label: 'Approvals' },
-  { to: '/records', label: 'Office records' },
-] as const
+  { to: '/roles', label: 'Roles (setup)' },
+  { to: '/forms', label: 'Forms', needs: ['forms.edit', 'forms.fill'] },
+  { to: '/my-submissions', label: 'My submissions', needs: ['forms.fill'] },
+  { to: '/registers', label: 'Registers', needs: ['registers.manage'] },
+  {
+    to: '/approvals',
+    label: 'Approvals',
+    needs: ['submissions.approve', 'submissions.edit'],
+  },
+  { to: '/records', label: 'Office records', needs: ['records.view'] },
+]
 
 function Shell() {
-  const { state, resetDemo } = useStore()
+  const { state, resetDemo, setCurrentPerson } = useStore()
+  const me = currentPerson(state)
+  const myRole = roleOf(state, me)
+  // Demo deep link: ?as=person-resident switches the Viewing-as person
+  // (used for screenshots/testing each role).
+  useEffect(() => {
+    const as = new URLSearchParams(window.location.search).get('as')
+    if (as && as !== me.id && state.people.some((p) => p.id === as))
+      setCurrentPerson(as)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  const nav = NAV.filter(
+    (n) => !n.needs || n.needs.some((perm) => can(state, perm)),
+  )
   const newCount = state.submissions.filter((s) => s.status === 'new').length
   return (
     <div className="min-h-screen bg-[#F6F8FB] font-sans text-slate-900">
@@ -59,7 +89,7 @@ function Shell() {
             neivio <span className="font-semibold text-blue-200">forms next</span>
           </Link>
           <nav className="flex flex-wrap items-center gap-1 text-sm">
-            {NAV.map((n) => (
+            {nav.map((n) => (
               <Link
                 key={n.to}
                 to={n.to}
@@ -76,13 +106,37 @@ function Shell() {
               </Link>
             ))}
           </nav>
+          <label className="ml-auto flex items-center gap-2 text-xs text-blue-100">
+            Viewing as (demo)
+            <select
+              value={me.id}
+              aria-label="Viewing as (demo role switcher)"
+              onChange={(e) => setCurrentPerson(e.target.value)}
+              className="h-8 max-w-56 rounded-md border border-white/30 bg-[#0F2D5C] px-2 text-xs text-white"
+            >
+              {state.people.map((person) => {
+                const r = roleOf(state, person)
+                return (
+                  <option key={person.id} value={person.id}>
+                    {person.name} — {r?.name ?? 'no role'}
+                    {person.unit ? ` (${person.unit})` : ''}
+                  </option>
+                )
+              })}
+            </select>
+            {myRole ? (
+              <span className="hidden rounded-full bg-white/15 px-2 py-1 font-semibold text-white sm:inline">
+                {myRole.name}
+              </span>
+            ) : null}
+          </label>
           <button
             type="button"
             onClick={() => {
               if (window.confirm('Reset all demo data to the original seed?'))
                 resetDemo()
             }}
-            className="ml-auto rounded-md border border-white/30 px-3 py-1.5 text-xs text-blue-100 hover:bg-white/10"
+            className="rounded-md border border-white/30 px-3 py-1.5 text-xs text-blue-100 hover:bg-white/10"
           >
             Reset demo data
           </button>
@@ -93,10 +147,10 @@ function Shell() {
       </main>
       <footer className="mx-auto max-w-7xl px-4 pb-8 text-xs text-slate-500">
         Neivio Forms Next prototype — TanStack Start + shadcn. No login, no
-        backend; state lives in localStorage. Office edit actions (approvals,
-        registers) are shown to everyone in this demo — the real version
-        gates them to condo manager / site staff roles; residents only fill
-        forms and track their own submissions in My submissions.
+        backend; state lives in localStorage. Roles are created first under
+        Roles (setup) and the “Viewing as” switcher is demo only — anyone can
+        switch to Admin here. The real version needs login and backend
+        enforcement of each role’s permissions.
       </footer>
     </div>
   )

@@ -111,12 +111,95 @@ export interface Submission {
   editLog?: HistoryEntry[]
 }
 
+export type Permission =
+  | 'roles.manage'
+  | 'forms.edit'
+  | 'registers.manage'
+  | 'submissions.approve'
+  | 'submissions.edit'
+  | 'forms.fill'
+  | 'records.view'
+
+export const PERMISSIONS: Array<{
+  key: Permission
+  label: string
+  help: string
+}> = [
+  { key: 'roles.manage', label: 'Manage roles & people', help: 'Create roles, tick permissions, assign people.' },
+  { key: 'forms.edit', label: 'Create & edit forms', help: 'Use templates, build forms, switch them on/off.' },
+  { key: 'registers.manage', label: 'Manage registers', help: 'Import lots, record taken, release, edit items.' },
+  { key: 'submissions.approve', label: 'Approve / acknowledge', help: 'Acknowledge, approve, reject submissions.' },
+  { key: 'submissions.edit', label: 'Edit submissions (office)', help: 'Correct unit, lots and answers before a decision.' },
+  { key: 'forms.fill', label: 'Fill forms', help: 'Submit forms and track own submissions.' },
+  { key: 'records.view', label: 'View office records', help: 'Search holdings and submissions by unit.' },
+]
+
+export interface Role {
+  id: string
+  name: string
+  description: string
+  permissions: Permission[]
+  /** Seeded roles can be edited but not deleted. */
+  system?: boolean
+}
+
+export interface Person {
+  id: string
+  name: string
+  /** Residents are tied to a unit; staff/manager are not. */
+  unit: string | null
+  roleId: string
+}
+
 export interface State {
   forms: FormDef[]
   registers: RegisterDef[]
   items: RegisterItem[]
   submissions: Submission[]
   nextRef: number
+  roles: Role[]
+  people: Person[]
+  currentPersonId: string
+}
+
+export function seedRoles(): Role[] {
+  const all = PERMISSIONS.map((p) => p.key)
+  return [
+    { id: 'role-admin', name: 'Admin', description: 'Sets up roles and people. Full access.', permissions: all, system: true },
+    { id: 'role-manager', name: 'Condo Manager', description: 'Runs forms, registers and approvals.', permissions: all.filter((p) => p !== 'roles.manage'), system: true },
+    { id: 'role-staff', name: 'Site Staff', description: 'Day-to-day: approvals, record taken lots, correct submissions.', permissions: ['registers.manage', 'submissions.approve', 'submissions.edit', 'records.view', 'forms.fill'], system: true },
+    { id: 'role-council', name: 'Council Member', description: 'Oversight: view records, fill forms. No approvals.', permissions: ['records.view', 'forms.fill'], system: true },
+    { id: 'role-resident', name: 'Resident', description: 'Fill forms for own unit, track own submissions.', permissions: ['forms.fill'], system: true },
+  ]
+}
+
+export function seedPeople(): Person[] {
+  return [
+    { id: 'person-admin', name: 'Demo Admin', unit: null, roleId: 'role-admin' },
+    { id: 'person-manager', name: 'Demo Manager', unit: null, roleId: 'role-manager' },
+    { id: 'person-staff', name: 'Demo Site Staff', unit: null, roleId: 'role-staff' },
+    { id: 'person-council', name: 'Demo Council', unit: '#05-04', roleId: 'role-council' },
+    { id: 'person-resident', name: 'Demo Resident', unit: '#08-02', roleId: 'role-resident' },
+    { id: 'person-neighbour', name: 'Demo Neighbour', unit: '#03-05', roleId: 'role-resident' },
+    { id: 'person-owner', name: 'Demo Owner', unit: '#12-01', roleId: 'role-resident' },
+  ]
+}
+
+export function currentPerson(state: State): Person {
+  return (
+    state.people.find((p) => p.id === state.currentPersonId) ??
+    state.people[0] ??
+    seedPeople()[0]
+  )
+}
+
+export function roleOf(state: State, person: Person): Role | undefined {
+  return state.roles.find((r) => r.id === person.roleId)
+}
+
+export function can(state: State, permission: Permission): boolean {
+  const role = roleOf(state, currentPerson(state))
+  return !!role && role.permissions.includes(permission)
 }
 
 export const DEMO_UNITS = ['#08-02', '#03-05', '#12-01', '#05-04', '#10-03']
@@ -452,7 +535,16 @@ function seed(): State {
     },
   ]
 
-  return { forms: [bicycle, feedback], registers, items, submissions, nextRef: 1004 }
+  return {
+    forms: [bicycle, feedback],
+    registers,
+    items,
+    submissions,
+    nextRef: 1004,
+    roles: seedRoles(),
+    people: seedPeople(),
+    currentPersonId: 'person-admin',
+  }
 }
 
 const STORAGE_KEY = 'neivio-forms-next-v1'
@@ -514,6 +606,11 @@ export interface Store {
     actionLabel: string,
   ) => string | null
   resetDemo: () => void
+  saveRole: (role: Role) => string | null
+  deleteRole: (id: string) => string | null
+  savePerson: (person: Person) => string | null
+  deletePerson: (id: string) => string | null
+  setCurrentPerson: (id: string) => void
 }
 
 const Ctx = createContext<Store | null>(null)
@@ -541,6 +638,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             items: Array.isArray(parsed.items) ? parsed.items : [],
             submissions: Array.isArray(parsed.submissions) ? parsed.submissions : [],
             nextRef: typeof parsed.nextRef === 'number' ? parsed.nextRef : 1004,
+            roles:
+              Array.isArray(parsed.roles) && parsed.roles.length
+                ? parsed.roles
+                : seedRoles(),
+            people:
+              Array.isArray(parsed.people) && parsed.people.length
+                ? parsed.people
+                : seedPeople(),
+            currentPersonId:
+              typeof parsed.currentPersonId === 'string'
+                ? parsed.currentPersonId
+                : 'person-admin',
           })
         }
       }
@@ -977,6 +1086,62 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         return null
       },
       resetDemo: () => setState(seed()),
+      saveRole: (role) => {
+        const name = role.name.trim()
+        if (!name) return 'Give the role a name.'
+        if (
+          state.roles.some(
+            (r) => r.id !== role.id && r.name.toLowerCase() === name.toLowerCase(),
+          )
+        )
+          return `A role called “${name}” already exists.`
+        if (!role.permissions.length)
+          return 'Tick at least one permission, or the role can do nothing.'
+        const clean = { ...role, name }
+        setState((s) => ({
+          ...s,
+          roles: s.roles.some((r) => r.id === role.id)
+            ? s.roles.map((r) => (r.id === role.id ? clean : r))
+            : [...s.roles, clean],
+        }))
+        return null
+      },
+      deleteRole: (id) => {
+        const role = state.roles.find((r) => r.id === id)
+        if (!role) return 'Role not found.'
+        if (role.system)
+          return `“${role.name}” is a built-in role — edit its permissions instead of deleting it.`
+        const holders = state.people.filter((p) => p.roleId === id)
+        if (holders.length)
+          return `${holders.length} ${holders.length === 1 ? 'person has' : 'people have'} this role (${holders.map((p) => p.name).join(', ')}). Move them to another role first.`
+        setState((s) => ({ ...s, roles: s.roles.filter((r) => r.id !== id) }))
+        return null
+      },
+      savePerson: (person) => {
+        const name = person.name.trim()
+        if (!name) return 'Give the person a name.'
+        if (!state.roles.some((r) => r.id === person.roleId))
+          return 'Pick a role for this person.'
+        const clean = { ...person, name }
+        setState((s) => ({
+          ...s,
+          people: s.people.some((p) => p.id === person.id)
+            ? s.people.map((p) => (p.id === person.id ? clean : p))
+            : [...s.people, clean],
+        }))
+        return null
+      },
+      deletePerson: (id) => {
+        if (id === state.currentPersonId)
+          return 'You are viewing as this person. Switch to someone else first.'
+        setState((s) => ({
+          ...s,
+          people: s.people.filter((p) => p.id !== id),
+        }))
+        return null
+      },
+      setCurrentPerson: (id) =>
+        setState((s) => ({ ...s, currentPersonId: id })),
     }),
     [state],
   )

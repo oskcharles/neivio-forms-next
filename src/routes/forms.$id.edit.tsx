@@ -27,6 +27,9 @@ import { Switch } from '#/components/ui/switch'
 import { Textarea } from '#/components/ui/textarea'
 import {
   DEMO_REQUESTER,
+  can,
+  currentPerson,
+  roleOf,
   DEMO_UNITS,
   FIELD_LABELS,
   uid,
@@ -37,7 +40,7 @@ import {
   type FormField,
   type OnApprove,
 } from '#/lib/store'
-import { FieldInput } from '#/lib/ui'
+import { FieldInput, NoAccess } from '#/lib/ui'
 
 export const Route = createFileRoute('/forms/$id/edit')({
   component: Builder,
@@ -98,6 +101,16 @@ function Builder() {
       setSelectedId(wanted?.id ?? form.fields[0]?.id ?? '')
     }
   }, [form, selectedId, fieldParam])
+
+  if (!can(state, 'forms.edit')) {
+    return (
+      <NoAccess
+        title="Form builder"
+        roleName={roleOf(state, currentPerson(state))?.name ?? 'none'}
+        needs="Create & edit forms"
+      />
+    )
+  }
 
   if (!form || !draft) {
     return (

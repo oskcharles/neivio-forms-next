@@ -2,13 +2,15 @@ import { Link, createFileRoute } from '@tanstack/react-router'
 import { ArrowRight } from 'lucide-react'
 import { Button } from '#/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '#/components/ui/card'
-import { useStore } from '#/lib/store'
+import { can, currentPerson, roleOf, useStore } from '#/lib/store'
 import { PageHeading, StatusBadge, formatDate } from '#/lib/ui'
 
 export const Route = createFileRoute('/')({ component: Dashboard })
 
 function Dashboard() {
   const { state } = useStore()
+  const me = currentPerson(state)
+  const myRole = roleOf(state, me)
   const count = (status: string) =>
     state.submissions.filter((s) => s.status === status).length
   const freeItems = state.items.filter((i) => i.status === 'free').length
@@ -25,17 +27,26 @@ function Dashboard() {
   return (
     <div className="space-y-6">
       <PageHeading
-        title="Management office dashboard"
-        intro="Template-first forms with registers as first-class inventory. Try the loop: fill the bicycle form as a resident, acknowledge and approve it, then see the lot assigned in Registers."
+        title={can(state, 'records.view') ? 'Management office dashboard' : `Welcome, ${me.name}`}
+        intro={`You are viewing as ${me.name} (${myRole?.name ?? 'no role'}${me.unit ? `, unit ${me.unit}` : ''}). Setup order: 1) create roles, 2) assign people, 3) build forms and registers. Switch “Viewing as” in the top bar to test each role.`}
         action={
-          <Button asChild>
-            <Link to="/forms">
-              Start from a template <ArrowRight />
-            </Link>
-          </Button>
+          can(state, 'roles.manage') ? (
+            <Button asChild>
+              <Link to="/roles">
+                Step 1: Roles (setup) <ArrowRight />
+              </Link>
+            </Button>
+          ) : can(state, 'forms.fill') ? (
+            <Button asChild>
+              <Link to="/forms">
+                Fill a form <ArrowRight />
+              </Link>
+            </Button>
+          ) : undefined
         }
       />
 
+      {can(state, 'records.view') ? (
       <dl className="grid grid-cols-2 divide-slate-200 rounded-lg border border-slate-200 bg-white lg:grid-cols-4 lg:divide-x">
         {stats.map(([label, value, to]) => (
           <div key={label} className="p-4">
@@ -49,6 +60,13 @@ function Dashboard() {
           </div>
         ))}
       </dl>
+      ) : (
+        <p className="rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-600">
+          Your role ({myRole?.name ?? 'none'}) sees resident pages only: fill
+          forms and track them in My submissions. Office counts and recent
+          submissions need the “View office records” permission.
+        </p>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
@@ -64,7 +82,7 @@ function Dashboard() {
                 — use a template, or open the bicycle form in the builder and
                 watch the resident preview update as you type.
               </li>
-              <li>Fill it in as a resident (demo unit #08-02) and pick a free lot.</li>
+              <li>Switch “Viewing as” to Demo Resident, fill it in (unit #08-02) and pick a free lot.</li>
               <li>
                 <Link to="/approvals" className="font-medium text-[#1A4F8A] underline">
                   Approvals

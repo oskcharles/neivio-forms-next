@@ -13,14 +13,16 @@ import {
   SelectValue,
 } from '#/components/ui/select'
 import {
-  DEMO_REQUESTER,
   DEMO_UNITS,
+  can,
+  currentPerson,
+  roleOf,
   useStore,
   type Answer,
   type LotRequest,
   type Submission,
 } from '#/lib/store'
-import { FieldInput } from '#/lib/ui'
+import { FieldInput, NoAccess } from '#/lib/ui'
 
 export const Route = createFileRoute('/fill/$id')({ component: FillPage })
 
@@ -28,12 +30,25 @@ function FillPage() {
   const { id } = Route.useParams()
   const { state, submit } = useStore()
   const form = state.forms.find((f) => f.id === id)
-  const [unit, setUnit] = useState(DEMO_UNITS[0])
-  const [requester, setRequester] = useState(DEMO_REQUESTER)
+  const me = currentPerson(state)
+  const [unitOverride, setUnit] = useState<string | null>(null)
+  const unit = me.unit ?? unitOverride ?? DEMO_UNITS[0]
+  const [requesterOverride, setRequester] = useState<string | null>(null)
+  const requester = requesterOverride ?? me.name
   const [answers, setAnswers] = useState<Record<string, Answer>>({})
   const [errors, setErrors] = useState<string[]>([])
   const [sent, setSent] = useState<Submission | null>(null)
   const [descriptions, setDescriptions] = useState<Record<string, string>>({})
+
+  if (!can(state, 'forms.fill')) {
+    return (
+      <NoAccess
+        title="Fill a form"
+        roleName={roleOf(state, me)?.name ?? 'none'}
+        needs="Fill forms"
+      />
+    )
+  }
 
   if (!form) {
     return (
@@ -70,25 +85,27 @@ function FillPage() {
             (Demo: nothing leaves this browser.)
           </p>
           <div className="flex flex-wrap justify-center gap-2 pt-2">
-            {sent.unit === DEMO_UNITS[0] ? (
+            {!me.unit || sent.unit === me.unit ? (
               <Button asChild>
                 <Link to="/my-submissions" search={{ ref: sent.ref }}>
                   Track this submission
                 </Link>
               </Button>
             ) : null}
-            <Button asChild variant="outline">
-              <Link to="/approvals">See it in Approvals</Link>
-            </Button>
+            {can(state, 'submissions.approve') ||
+            can(state, 'submissions.edit') ? (
+              <Button asChild variant="outline">
+                <Link to="/approvals">See it in Approvals</Link>
+              </Button>
+            ) : null}
             <Button variant="outline" onClick={() => setSent(null)}>
               Fill again
             </Button>
           </div>
-          {sent.unit !== DEMO_UNITS[0] ? (
+          {me.unit && sent.unit !== me.unit ? (
             <p className="text-xs text-slate-500">
-              Demo note: My submissions shows the demo resident unit{' '}
-              {DEMO_UNITS[0]}, so this {sent.unit} submission will not appear
-              there. In the real version each resident tracks their own unit.
+              Demo note: My submissions shows your unit {me.unit}, so this{' '}
+              {sent.unit} submission will not appear there.
             </p>
           ) : null}
         </CardContent>
@@ -180,8 +197,10 @@ function FillPage() {
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="fill-unit">Your unit (demo)</Label>
-            <Select value={unit} onValueChange={setUnit}>
+            <Label htmlFor="fill-unit">
+              Your unit (demo){me.unit ? ' — fixed to your unit' : ''}
+            </Label>
+            <Select value={unit} onValueChange={setUnit} disabled={!!me.unit}>
               <SelectTrigger id="fill-unit" className="w-full">
                 <SelectValue />
               </SelectTrigger>

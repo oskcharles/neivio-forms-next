@@ -10,8 +10,8 @@ import {
   CardTitle,
 } from '#/components/ui/card'
 import { Switch } from '#/components/ui/switch'
-import { TEMPLATES, useStore } from '#/lib/store'
-import { PageHeading } from '#/lib/ui'
+import { TEMPLATES, can, currentPerson, roleOf, useStore } from '#/lib/store'
+import { NoAccess, PageHeading } from '#/lib/ui'
 
 export const Route = createFileRoute('/forms/')({ component: FormsPage })
 
@@ -21,6 +21,55 @@ function FormsPage() {
 
   const openEditor = (id: string) =>
     navigate({ to: '/forms/$id/edit', params: { id } })
+  const canEdit = can(state, 'forms.edit')
+  const canFill = can(state, 'forms.fill')
+  const me = currentPerson(state)
+
+  if (!canEdit && !canFill) {
+    return (
+      <NoAccess
+        title="Forms"
+        roleName={roleOf(state, me)?.name ?? 'none'}
+        needs="Fill forms"
+      />
+    )
+  }
+
+  if (!canEdit) {
+    // Resident view: only switched-on forms, fill only.
+    const open = state.forms.filter((f) => f.active)
+    return (
+      <div className="mx-auto max-w-3xl space-y-5">
+        <PageHeading
+          title="Forms"
+          intro={`Forms open to you${me.unit ? ` (unit ${me.unit})` : ''}. Pick one to fill in. Creating and editing forms needs the “Create & edit forms” permission — your role (${roleOf(state, me)?.name ?? 'none'}) does not have it.`}
+        />
+        {open.length === 0 ? (
+          <p className="rounded-lg border border-dashed border-slate-300 bg-white p-6 text-sm text-slate-600">
+            No forms are switched on right now.
+          </p>
+        ) : (
+          <ul className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white">
+            {open.map((f) => (
+              <li key={f.id} className="flex flex-wrap items-center gap-3 p-4">
+                <div className="min-w-56 flex-1">
+                  <p className="font-semibold text-slate-900">{f.title}</p>
+                  <p className="text-xs text-slate-500">
+                    {f.category} · {f.description}
+                  </p>
+                </div>
+                <Button asChild>
+                  <Link to="/fill/$id" params={{ id: f.id }}>
+                    <PenLine /> Fill in
+                  </Link>
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    )
+  }
 
   return (
     <div className="space-y-8">

@@ -17,14 +17,17 @@ import {
   DEMO_UNITS,
   NEXT_STATUSES,
   STATUS_LABELS,
+  can,
+  currentPerson,
   displayAnswer,
+  roleOf,
   useStore,
   type Answer,
   type LotRequest,
   type Submission,
   type SubmissionStatus,
 } from '#/lib/store'
-import { PageHeading, StatusBadge, formatDate } from '#/lib/ui'
+import { NoAccess, PageHeading, StatusBadge, formatDate } from '#/lib/ui'
 
 export const Route = createFileRoute('/approvals')({
   component: ApprovalsPage,
@@ -61,6 +64,17 @@ function ApprovalsPage() {
   const [error, setError] = useState('')
   const [editing, setEditing] = useState(search.edit === '1')
   const [editSaved, setEditSaved] = useState('')
+  const canApprove = can(state, 'submissions.approve')
+  const canEditSub = can(state, 'submissions.edit')
+  if (!canApprove && !canEditSub) {
+    return (
+      <NoAccess
+        title="Approvals"
+        roleName={roleOf(state, currentPerson(state))?.name ?? 'none'}
+        needs="Approve / acknowledge"
+      />
+    )
+  }
 
   const queue = state.submissions
     .filter((s) =>
@@ -182,8 +196,9 @@ function ApprovalsPage() {
                     Edited by office
                   </span>
                 ) : null}
-                {selected.status === 'new' ||
-                selected.status === 'acknowledged' ? (
+                {canEditSub &&
+                (selected.status === 'new' ||
+                  selected.status === 'acknowledged') ? (
                   <Button
                     variant="outline"
                     size="sm"
@@ -234,7 +249,8 @@ function ApprovalsPage() {
                   {editSaved}
                 </p>
               ) : null}
-              {editing &&
+              {canEditSub &&
+              editing &&
               (selected.status === 'new' ||
                 selected.status === 'acknowledged') ? (
                 <StaffEditPanel
@@ -313,6 +329,12 @@ function ApprovalsPage() {
                 {NEXT_STATUSES[selected.status].length === 0 ? (
                   <p className="text-sm text-slate-500">
                     Done — no further steps. The record stays in Office records.
+                  </p>
+                ) : !canApprove ? (
+                  <p className="text-sm text-amber-800">
+                    Your role can edit submissions but not approve them —
+                    Acknowledge / Approve / Reject needs the “Approve /
+                    acknowledge” permission.
                   </p>
                 ) : (
                   NEXT_STATUSES[selected.status].map((next) => (
