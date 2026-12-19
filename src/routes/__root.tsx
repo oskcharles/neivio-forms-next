@@ -38,6 +38,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
 const NAV = [
   { to: '/', label: 'Dashboard' },
   { to: '/forms', label: 'Forms' },
+  { to: '/my-submissions', label: 'My submissions (resident)' },
   { to: '/registers', label: 'Registers' },
   { to: '/approvals', label: 'Approvals' },
   { to: '/records', label: 'Office records' },
@@ -95,7 +96,7 @@ function Shell() {
         backend; state lives in localStorage. Office edit actions (approvals,
         registers) are shown to everyone in this demo — the real version
         gates them to condo manager / site staff roles; residents only fill
-        forms.
+        forms and track their own submissions in My submissions.
       </footer>
     </div>
   )

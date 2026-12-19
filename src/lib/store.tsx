@@ -3,7 +3,6 @@ import {
   useContext,
   useEffect,
   useMemo,
-  useRef,
   useState,
   type ReactNode,
 } from 'react'
@@ -521,7 +520,11 @@ const Ctx = createContext<Store | null>(null)
 
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<State>(seed)
-  const hydrated = useRef(false)
+  // State, not a ref: the write effect must not run with the initial seed
+  // before the stored state has rendered, or it overwrites localStorage
+  // with the seed and a re-run of the read effect then loads that seed —
+  // i.e. every refresh reset the demo data.
+  const [hydrated, setHydrated] = useState(false)
 
   useEffect(() => {
     try {
@@ -544,17 +547,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     } catch {
       // Corrupt demo storage: keep the seed.
     }
-    hydrated.current = true
+    setHydrated(true)
   }, [])
 
   useEffect(() => {
-    if (!hydrated.current) return
+    if (!hydrated) return
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
     } catch {
       // Storage full/blocked: prototype keeps working in memory.
     }
-  }, [state])
+  }, [state, hydrated])
 
   const store = useMemo<Store>(
     () => ({

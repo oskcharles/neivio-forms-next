@@ -69,14 +69,28 @@ function FillPage() {
             ) : null}{' '}
             (Demo: nothing leaves this browser.)
           </p>
-          <div className="flex justify-center gap-2 pt-2">
-            <Button asChild>
+          <div className="flex flex-wrap justify-center gap-2 pt-2">
+            {sent.unit === DEMO_UNITS[0] ? (
+              <Button asChild>
+                <Link to="/my-submissions" search={{ ref: sent.ref }}>
+                  Track this submission
+                </Link>
+              </Button>
+            ) : null}
+            <Button asChild variant="outline">
               <Link to="/approvals">See it in Approvals</Link>
             </Button>
             <Button variant="outline" onClick={() => setSent(null)}>
               Fill again
             </Button>
           </div>
+          {sent.unit !== DEMO_UNITS[0] ? (
+            <p className="text-xs text-slate-500">
+              Demo note: My submissions shows the demo resident unit{' '}
+              {DEMO_UNITS[0]}, so this {sent.unit} submission will not appear
+              there. In the real version each resident tracks their own unit.
+            </p>
+          ) : null}
         </CardContent>
       </Card>
     )

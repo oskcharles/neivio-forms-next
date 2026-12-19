@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ApprovalsRouteImport } from './routes/approvals'
+import { Route as MySubmissionsRouteImport } from './routes/my-submissions'
 import { Route as RecordsRouteImport } from './routes/records'
 import { Route as RegistersRouteImport } from './routes/registers'
 import { Route as FillIdRouteImport } from './routes/fill.$id'
@@ -25,6 +26,11 @@ const IndexRoute = IndexRouteImport.update({
 const ApprovalsRoute = ApprovalsRouteImport.update({
   id: '/approvals',
   path: '/approvals',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MySubmissionsRoute = MySubmissionsRouteImport.update({
+  id: '/my-submissions',
+  path: '/my-submissions',
   getParentRoute: () => rootRouteImport,
 } as any)
 const RecordsRoute = RecordsRouteImport.update({
@@ -56,6 +62,7 @@ const FormsIdEditRoute = FormsIdEditRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/approvals': typeof ApprovalsRoute
+  '/my-submissions': typeof MySubmissionsRoute
   '/records': typeof RecordsRoute
   '/registers': typeof RegistersRoute
   '/fill/$id': typeof FillIdRoute
@@ -65,6 +72,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/approvals': typeof ApprovalsRoute
+  '/my-submissions': typeof MySubmissionsRoute
   '/records': typeof RecordsRoute
   '/registers': typeof RegistersRoute
   '/fill/$id': typeof FillIdRoute
@@ -75,6 +83,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/approvals': typeof ApprovalsRoute
+  '/my-submissions': typeof MySubmissionsRoute
   '/records': typeof RecordsRoute
   '/registers': typeof RegistersRoute
   '/fill/$id': typeof FillIdRoute
@@ -86,6 +95,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/approvals'
+    | '/my-submissions'
     | '/records'
     | '/registers'
     | '/fill/$id'
@@ -95,6 +105,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/approvals'
+    | '/my-submissions'
     | '/records'
     | '/registers'
     | '/fill/$id'
@@ -104,6 +115,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/approvals'
+    | '/my-submissions'
     | '/records'
     | '/registers'
     | '/fill/$id'
@@ -114,6 +126,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ApprovalsRoute: typeof ApprovalsRoute
+  MySubmissionsRoute: typeof MySubmissionsRoute
   RecordsRoute: typeof RecordsRoute
   RegistersRoute: typeof RegistersRoute
   FillIdRoute: typeof FillIdRoute
@@ -135,6 +148,13 @@ declare module '@tanstack/react-router' {
       path: '/approvals'
       fullPath: '/approvals'
       preLoaderRoute: typeof ApprovalsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/my-submissions': {
+      id: '/my-submissions'
+      path: '/my-submissions'
+      fullPath: '/my-submissions'
+      preLoaderRoute: typeof MySubmissionsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/records': {
@@ -178,6 +198,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ApprovalsRoute: ApprovalsRoute,
+  MySubmissionsRoute: MySubmissionsRoute,
   RecordsRoute: RecordsRoute,
   RegistersRoute: RegistersRoute,
   FillIdRoute: FillIdRoute,
