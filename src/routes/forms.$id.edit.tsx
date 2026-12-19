@@ -5,8 +5,10 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
+  Plus,
   Save,
   Trash2,
+  X,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Badge } from '#/components/ui/badge'
@@ -37,7 +39,12 @@ import {
 } from '#/lib/store'
 import { FieldInput } from '#/lib/ui'
 
-export const Route = createFileRoute('/forms/$id/edit')({ component: Builder })
+export const Route = createFileRoute('/forms/$id/edit')({
+  component: Builder,
+  // ?field=<id> opens the builder with that field selected.
+  validateSearch: (search: Record<string, unknown>): { field?: string } =>
+    typeof search.field === 'string' ? { field: search.field } : {},
+})
 
 const BASIC: FieldType[] = ['text', 'textarea', 'number', 'date', 'select', 'checkbox']
 const SMART: FieldType[] = ['requester', 'unit', 'register_pick', 'register_held']
@@ -67,6 +74,7 @@ function newField(type: FieldType): FormField {
 
 function Builder() {
   const { id } = Route.useParams()
+  const { field: fieldParam } = Route.useSearch()
   const { state, saveForm } = useStore()
   const form = state.forms.find((f) => f.id === id)
   const [draftState, setDraft] = useState<FormDef | null>(null)
@@ -77,7 +85,7 @@ function Builder() {
       : form
         ? structuredClone(form)
         : null
-  const [selectedId, setSelectedId] = useState<string>('')
+  const [selectedId, setSelectedId] = useState<string>(fieldParam ?? '')
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
   const [previewAnswers, setPreviewAnswers] = useState<Record<string, Answer>>({})
   const [savedTick, setSavedTick] = useState(false)
@@ -85,8 +93,11 @@ function Builder() {
   // Load the form into a local draft; re-load if we navigate to another form
   // or if localStorage hydration delivers a form that was not in the seed.
   useEffect(() => {
-    if (form && !selectedId) setSelectedId(form.fields[0]?.id ?? '')
-  }, [form, selectedId])
+    if (form && !form.fields.some((f) => f.id === selectedId)) {
+      const wanted = form.fields.find((f) => f.id === fieldParam)
+      setSelectedId(wanted?.id ?? form.fields[0]?.id ?? '')
+    }
+  }, [form, selectedId, fieldParam])
 
   if (!form || !draft) {
     return (
@@ -383,19 +394,11 @@ function Builder() {
                   Must be answered
                 </label>
                 {selected.type === 'select' ? (
-                  <div className="space-y-1.5">
-                    <Label htmlFor="prop-options">Options (one per line)</Label>
-                    <Textarea
-                      id="prop-options"
-                      rows={4}
-                      value={selected.options.join('\n')}
-                      onChange={(e) =>
-                        patchField(selected.id, {
-                          options: e.target.value.split('\n'),
-                        })
-                      }
-                    />
-                  </div>
+                  <ChoiceOptionsEditor
+                    key={selected.id}
+                    options={selected.options}
+                    onChange={(options) => patchField(selected.id, { options })}
+                  />
                 ) : null}
                 {selected.type === 'register_pick' ||
                 selected.type === 'register_held' ? (
@@ -496,6 +499,104 @@ function Builder() {
           </CardContent>
         </Card>
       </div>
+    </div>
+  )
+}
+
+/**
+ * Choice-list options as bubbles, like filter chips. Type an option in the
+ * box at the bottom and press Add (or Enter): a new bubble appears at the
+ * end of the list. Tap the × on a bubble to remove it.
+ */
+function ChoiceOptionsEditor({
+  options,
+  onChange,
+}: {
+  options: string[]
+  onChange: (options: string[]) => void
+}) {
+  const [draft, setDraft] = useState('')
+  const [note, setNote] = useState('')
+  // Cleaned view: forms saved by the old one-per-line editor may hold blank
+  // lines or duplicates. Editing writes the cleaned list back.
+  const clean = [...new Set(options.map((o) => o.trim()).filter(Boolean))]
+
+  const add = () => {
+    const value = draft.trim()
+    if (!value) {
+      setNote('Type an option first, then press Add.')
+      return
+    }
+    if (clean.some((o) => o.toLowerCase() === value.toLowerCase())) {
+      setNote(`“${value}” is already in the list.`)
+      return
+    }
+    onChange([...clean, value])
+    setDraft('')
+    setNote('')
+  }
+
+  return (
+    <div className="space-y-2">
+      <Label htmlFor="prop-add-option">Options</Label>
+      {clean.length === 0 ? (
+        <p className="text-sm text-slate-500">
+          No options yet. Add the first one below.
+        </p>
+      ) : (
+        <ul className="flex flex-wrap gap-1.5" aria-label="Current options">
+          {clean.map((o) => (
+            <li
+              key={o}
+              className="inline-flex items-center gap-1 rounded-full border border-[#1A4F8A] bg-blue-50 py-1 pr-1.5 pl-3.5 text-sm font-medium text-[#0F2D5C]"
+            >
+              {o}
+              <button
+                type="button"
+                aria-label={`Remove option ${o}`}
+                title={`Remove ${o}`}
+                onClick={() => {
+                  onChange(clean.filter((x) => x !== o))
+                  setNote('')
+                }}
+                className="rounded-full p-0.5 text-[#1A4F8A] hover:bg-blue-100 hover:text-[#0F2D5C]"
+              >
+                <X className="size-3.5" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="flex gap-1.5">
+        <Input
+          id="prop-add-option"
+          value={draft}
+          placeholder="Type a new option…"
+          onChange={(e) => {
+            setDraft(e.target.value)
+            if (note) setNote('')
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              add()
+            }
+          }}
+        />
+        <Button type="button" variant="outline" onClick={add}>
+          <Plus /> Add
+        </Button>
+      </div>
+      {note ? (
+        <p role="status" className="text-xs text-amber-800">
+          {note}
+        </p>
+      ) : (
+        <p className="text-xs text-slate-500">
+          New options are added as a bubble at the end of the list. Residents
+          tap one bubble to answer.
+        </p>
+      )}
     </div>
   )
 }

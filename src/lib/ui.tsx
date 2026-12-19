@@ -133,22 +133,46 @@ export function FieldInput({
         />
       )
       break
-    case 'select':
-      control = (
-        <Select value={str || undefined} onValueChange={onChange}>
-          <SelectTrigger id={id} className="w-full">
-            <SelectValue placeholder="Choose one" />
-          </SelectTrigger>
-          <SelectContent>
-            {field.options.filter(Boolean).map((o) => (
-              <SelectItem key={o} value={o}>
-                {o}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      )
+    case 'select': {
+      // Filter-style bubbles: tap one to select it. Options are cleaned
+      // (trimmed, blanks and duplicates dropped) so forms saved by the old
+      // one-per-line editor still render sensibly.
+      const options = [...new Set(field.options.map((o) => o.trim()).filter(Boolean))]
+      control =
+        options.length === 0 ? (
+          <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            The office has not added any options yet.
+          </p>
+        ) : (
+          <div
+            id={id}
+            role="radiogroup"
+            aria-label={field.label}
+            className="flex flex-wrap gap-1.5"
+          >
+            {options.map((o) => {
+              const isSelected = str === o
+              return (
+                <button
+                  key={o}
+                  type="button"
+                  role="radio"
+                  aria-checked={isSelected}
+                  onClick={() => onChange(isSelected && !field.required ? '' : o)}
+                  className={`rounded-full border px-3.5 py-1.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1A4F8A] ${
+                    isSelected
+                      ? 'border-[#0F2D5C] bg-[#0F2D5C] text-white'
+                      : 'border-slate-300 bg-white text-slate-700 hover:border-[#1A4F8A] hover:text-[#0F2D5C]'
+                  }`}
+                >
+                  {o}
+                </button>
+              )
+            })}
+          </div>
+        )
       break
+    }
     case 'checkbox':
       control = (
         <label className="flex cursor-pointer items-start gap-2 text-sm text-slate-800">
