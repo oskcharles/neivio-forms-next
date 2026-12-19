@@ -48,12 +48,15 @@ function RecordsPage() {
           .includes(q) ||
         s.fieldsSnapshot.some((f) =>
           displayAnswer(state, f, s.answers[f.id]).toLowerCase().includes(q),
+        ) ||
+        (s.lotRequests ?? []).some((r) =>
+          `${r.label} ${r.description}`.toLowerCase().includes(q),
         ),
     )
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
 
   const holdings = state.items
-    .filter((i) => i.status === 'assigned' && i.unit)
+    .filter((i) => (i.status === 'assigned' || i.status === 'reserved') && i.unit)
     .filter((i) => unit === 'all' || i.unit === unit)
     .filter(
       (i) =>
@@ -166,7 +169,7 @@ function RecordsPage() {
       <Card>
         <CardHeader className="pb-2">
           <CardTitle className="text-base">
-            What units hold ({holdings.length})
+            What units hold or have reserved ({holdings.length})
           </CardTitle>
         </CardHeader>
         <CardContent>

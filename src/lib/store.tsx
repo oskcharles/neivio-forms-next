@@ -21,7 +21,7 @@ export type FieldType =
   | 'register_held'
 
 export type OnApprove = 'assign' | 'free' | 'none'
-export type ItemStatus = 'free' | 'assigned' | 'lost' | 'retired'
+export type ItemStatus = 'free' | 'reserved' | 'assigned' | 'lost' | 'retired'
 export type SubmissionStatus =
   | 'new'
   | 'acknowledged'
@@ -38,6 +38,8 @@ export interface FormField {
   options: string[]
   registerId: string
   onApprove: OnApprove
+  /** register_pick only: max items selectable in one submission (default 1). */
+  maxPick?: number
 }
 
 export interface FormDef {
@@ -76,6 +78,12 @@ export interface RegisterItem {
 
 export type Answer = string | string[]
 
+export interface LotRequest {
+  itemId: string
+  label: string
+  description: string
+}
+
 export interface Submission {
   id: string
   ref: string
@@ -89,6 +97,8 @@ export interface Submission {
   createdAt: string
   officeNote: string
   registerResult: string
+  /** Per-lot bicycle descriptions for multi-lot register picks. */
+  lotRequests?: LotRequest[]
 }
 
 export interface State {
@@ -171,28 +181,26 @@ export const TEMPLATES: Template[] = [
     key: 'bicycle-lot',
     title: 'Bicycle lot application',
     description:
-      'Resident picks a free bicycle lot. On approval the lot is assigned to their unit.',
+      'Resident picks up to 8 free bicycle lots in one go. Lots are reserved on submit; on approval they are assigned to the unit.',
     category: 'Parking & lots',
     needsRegister: 'Bicycle lots',
     build: () => ({
       id: uid('form'),
       title: 'Bicycle lot application',
-      description: 'Apply for a bicycle lot. Pick a free lot below.',
+      description:
+        'Register your bicycles. Pick up to 8 free lots, describe each bicycle, and send. The condo manager or site staff approves.',
       category: 'Parking & lots',
       active: true,
       sourceTemplate: 'Bicycle lot application',
       fields: [
         field('requester', 'requester', 'Your name'),
         field('unit', 'unit', 'Your unit'),
-        field('lot', 'register_pick', 'Choose a free bicycle lot', {
+        field('lot', 'register_pick', 'Choose your bicycle lots (up to 8)', {
           required: true,
           registerId: 'reg-bicycle',
           onApprove: 'assign',
-          help: 'Only free lots are shown. The lot is yours once the office approves.',
-        }),
-        field('bike', 'text', 'Bicycle description', {
-          required: true,
-          help: 'Colour and type, e.g. black foldable.',
+          maxPick: 8,
+          help: 'Only free lots are shown. Pick up to 8 in one submission — they are reserved for your unit while the office decides.',
         }),
         field('agree', 'checkbox', 'I will remove the bicycle when I move out', {
           required: true,
@@ -333,11 +341,19 @@ function seed(): State {
     item('item-b01', 'reg-bicycle', 'B-01', 'assigned', '#03-05', { zone: 'Basement A', bike: 'Red road bike' }),
     item('item-b02', 'reg-bicycle', 'B-02', 'assigned', '#12-01', { zone: 'Basement A', bike: 'Blue foldable' }),
     item('item-b03', 'reg-bicycle', 'B-03', 'free', null, { zone: 'Basement A', bike: '' }),
-    item('item-b04', 'reg-bicycle', 'B-04', 'free', null, { zone: 'Basement A', bike: '' }),
+    item('item-b04', 'reg-bicycle', 'B-04', 'reserved', '#08-02', { zone: 'Basement A', bike: '' }),
     item('item-b05', 'reg-bicycle', 'B-05', 'free', null, { zone: 'Basement B', bike: '' }),
     item('item-b06', 'reg-bicycle', 'B-06', 'lost', null, { zone: 'Basement B', bike: '' }),
     item('item-b07', 'reg-bicycle', 'B-07', 'retired', null, { zone: 'Basement B', bike: '' }),
     item('item-b08', 'reg-bicycle', 'B-08', 'assigned', '#08-02', { zone: 'Basement B', bike: 'Black e-bike' }),
+    ...Array.from({ length: 16 }, (_, n) => {
+      const num = n + 9
+      const label = `B-${String(num).padStart(2, '0')}`
+      return item(`item-b${String(num).padStart(2, '0')}`, 'reg-bicycle', label, 'free', null, {
+        zone: num <= 16 ? 'Basement A' : 'Basement B',
+        bike: '',
+      })
+    }),
     item('item-p01', 'reg-carpark', 'P1-01', 'assigned', '#08-02', { level: 'B1', plate: 'SXX1234A (demo)' }),
     item('item-p02', 'reg-carpark', 'P1-02', 'free', null, { level: 'B1', plate: '' }),
     item('item-p03', 'reg-carpark', 'P1-03', 'free', null, { level: 'B1', plate: '' }),
@@ -355,7 +371,7 @@ function seed(): State {
       answers: {
         requester: 'Demo Resident',
         unit: '#08-02',
-        lot: 'item-b04',
+        lot: ['item-b04'],
         bike: 'Silver city bike',
         agree: 'yes',
       },
@@ -364,6 +380,9 @@ function seed(): State {
       createdAt: '2026-12-18T10:15:00+08:00',
       officeNote: 'Received — checking the rack this week.',
       registerResult: '',
+      lotRequests: [
+        { itemId: 'item-b04', label: 'B-04', description: 'Silver city bike' },
+      ],
     },
     {
       id: 'sub-2',
@@ -421,12 +440,18 @@ export interface Store {
   saveRegister: (reg: RegisterDef) => void
   deleteRegister: (id: string) => void
   saveItem: (item: RegisterItem) => void
+  /** Add many free items at once. Returns added labels + skipped duplicates. */
+  addItemsBulk: (
+    registerId: string,
+    labels: string[],
+  ) => { added: string[]; skipped: string[] }
   deleteItem: (id: string) => void
   submit: (input: {
     form: FormDef
     unit: string
     requester: string
     answers: Record<string, Answer>
+    lotRequests?: LotRequest[]
   }) => Submission
   /** Returns an error message, or null on success. */
   transition: (id: string, next: SubmissionStatus, note: string) => string | null
@@ -444,7 +469,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const raw = window.localStorage.getItem(STORAGE_KEY)
       if (raw) {
         const parsed = JSON.parse(raw) as State
-        if (parsed && Array.isArray(parsed.forms)) setState(parsed)
+        if (parsed && Array.isArray(parsed.forms)) {
+          // Guard older demo shapes: missing arrays default to empty,
+          // submissions may lack lotRequests (optional), answers may be
+          // a single item id string for register picks (handled on read).
+          setState({
+            forms: parsed.forms,
+            registers: Array.isArray(parsed.registers) ? parsed.registers : [],
+            items: Array.isArray(parsed.items) ? parsed.items : [],
+            submissions: Array.isArray(parsed.submissions) ? parsed.submissions : [],
+            nextRef: typeof parsed.nextRef === 'number' ? parsed.nextRef : 1004,
+          })
+        }
       }
     } catch {
       // Corrupt demo storage: keep the seed.
@@ -514,7 +550,38 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         })),
       deleteItem: (id) =>
         setState((s) => ({ ...s, items: s.items.filter((i) => i.id !== id) })),
-      submit: ({ form, unit, requester, answers }) => {
+      addItemsBulk: (registerId, labels) => {
+        const existing = new Set(
+          state.items
+            .filter((i) => i.registerId === registerId)
+            .map((i) => i.label.trim().toUpperCase()),
+        )
+        const added: string[] = []
+        const skipped: string[] = []
+        const newItems: RegisterItem[] = []
+        for (const raw of labels) {
+          const label = raw.trim().toUpperCase()
+          if (!label) continue
+          if (existing.has(label)) {
+            skipped.push(label)
+            continue
+          }
+          existing.add(label)
+          added.push(label)
+          newItems.push({
+            id: uid('item'),
+            registerId,
+            label,
+            status: 'free',
+            unit: null,
+            data: {},
+          })
+        }
+        if (newItems.length)
+          setState((s) => ({ ...s, items: [...s.items, ...newItems] }))
+        return { added, skipped }
+      },
+      submit: ({ form, unit, requester, answers, lotRequests }) => {
         const sub: Submission = {
           id: uid('sub'),
           ref: `F-${state.nextRef}`,
@@ -528,9 +595,24 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           createdAt: new Date().toISOString(),
           officeNote: '',
           registerResult: '',
+          lotRequests,
+        }
+        // Reserve picked register items so no one else can pick them
+        // while this submission waits for approval.
+        const reserveIds = new Set<string>()
+        for (const f of form.fields) {
+          if (f.type !== 'register_pick' || f.onApprove !== 'assign') continue
+          const v = answers[f.id]
+          const ids = Array.isArray(v) ? v : v ? [v] : []
+          ids.forEach((x) => reserveIds.add(x))
         }
         setState((s) => ({
           ...s,
+          items: s.items.map((i) =>
+            reserveIds.has(i.id) && i.status === 'free'
+              ? { ...i, status: 'reserved' as ItemStatus, unit }
+              : i,
+          ),
           submissions: [sub, ...s.submissions],
           nextRef: s.nextRef + 1,
         }))
@@ -551,22 +633,40 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             const reg = state.registers.find((r) => r.id === f.registerId)
             const regName = reg ? reg.name : 'Register'
             if (f.type === 'register_pick' && f.onApprove === 'assign') {
-              const itemId = sub.answers[f.id]
-              if (typeof itemId !== 'string' || !itemId) continue
-              const item = items.find((i) => i.id === itemId)
-              if (!item) return `${regName}: the picked item no longer exists.`
-              if (item.status === 'assigned' && item.unit !== sub.unit) {
-                return `${regName}: ${item.label} was already assigned to ${item.unit}. Reject this, or ask the resident to pick another.`
+              const v = sub.answers[f.id]
+              const ids = Array.isArray(v) ? v : v ? [v] : []
+              const assignedLabels: string[] = []
+              for (const itemId of ids) {
+                const item = items.find((i) => i.id === itemId)
+                if (!item) return `${regName}: a picked item no longer exists.`
+                if (
+                  (item.status === 'assigned' || item.status === 'reserved') &&
+                  item.unit !== sub.unit
+                ) {
+                  return `${regName}: ${item.label} is held by ${item.unit}. Reject this, or ask the resident to pick another.`
+                }
+                if (item.status === 'lost' || item.status === 'retired') {
+                  return `${regName}: ${item.label} is ${item.status} and cannot be assigned.`
+                }
+                const desc = sub.lotRequests?.find(
+                  (r) => r.itemId === item.id,
+                )?.description
+                items = items.map((i) =>
+                  i.id === item.id
+                    ? {
+                        ...i,
+                        status: 'assigned' as ItemStatus,
+                        unit: sub.unit,
+                        data: desc ? { ...i.data, bike: desc } : i.data,
+                      }
+                    : i,
+                )
+                assignedLabels.push(item.label)
               }
-              if (item.status === 'lost' || item.status === 'retired') {
-                return `${regName}: ${item.label} is ${item.status} and cannot be assigned.`
-              }
-              items = items.map((i) =>
-                i.id === item.id
-                  ? { ...i, status: 'assigned' as ItemStatus, unit: sub.unit }
-                  : i,
-              )
-              notes.push(`${regName}: ${item.label} assigned to ${sub.unit}.`)
+              if (assignedLabels.length)
+                notes.push(
+                  `${regName}: ${assignedLabels.join(', ')} assigned to ${sub.unit}.`,
+                )
             }
             if (f.type === 'register_held' && f.onApprove === 'free') {
               const ids = sub.answers[f.id]
@@ -584,6 +684,35 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             }
           }
           if (notes.length) result = notes.join(' ')
+        }
+        if (next === 'rejected') {
+          // Release lots this submission reserved, back to free.
+          const releaseIds = new Set<string>()
+          for (const f of sub.fieldsSnapshot) {
+            if (f.type !== 'register_pick' || f.onApprove !== 'assign') continue
+            const v = sub.answers[f.id]
+            ;(Array.isArray(v) ? v : v ? [v] : []).forEach((x) =>
+              releaseIds.add(x),
+            )
+          }
+          const released = items
+            .filter(
+              (i) =>
+                releaseIds.has(i.id) &&
+                i.status === 'reserved' &&
+                i.unit === sub.unit,
+            )
+            .map((i) => i.label)
+          if (released.length) {
+            items = items.map((i) =>
+              releaseIds.has(i.id) &&
+              i.status === 'reserved' &&
+              i.unit === sub.unit
+                ? { ...i, status: 'free' as ItemStatus, unit: null }
+                : i,
+            )
+            result = `Released back to free: ${released.join(', ')}.`
+          }
         }
         setState((s) => ({
           ...s,
@@ -619,8 +748,11 @@ export function displayAnswer(
   if (value === undefined || value === '' || (Array.isArray(value) && !value.length))
     return '—'
   if (f.type === 'checkbox') return value === 'yes' ? 'Yes' : 'No'
-  if (f.type === 'register_pick' && typeof value === 'string') {
-    return state.items.find((i) => i.id === value)?.label ?? value
+  if (f.type === 'register_pick') {
+    const ids = Array.isArray(value) ? value : [value]
+    return ids
+      .map((id) => state.items.find((i) => i.id === id)?.label ?? id)
+      .join(', ')
   }
   if (f.type === 'register_held' && Array.isArray(value)) {
     return value

@@ -1,5 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { Pencil, Plus, Trash2 } from 'lucide-react'
+import { Download, FileSpreadsheet, ListPlus, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { Button } from '#/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '#/components/ui/card'
@@ -29,14 +29,22 @@ import {
   type RegisterField,
   type RegisterItem,
 } from '#/lib/store'
+import {
+  parseSpreadsheetFile,
+  parseTypedList,
+  sampleCsv,
+  type ParsedLabels,
+} from '#/lib/importLots'
+import { Textarea } from '#/components/ui/textarea'
 import { ItemStatusBadge, PageHeading } from '#/lib/ui'
 
 export const Route = createFileRoute('/registers')({ component: RegistersPage })
 
-const STATUSES: ItemStatus[] = ['free', 'assigned', 'lost', 'retired']
+const STATUSES: ItemStatus[] = ['free', 'reserved', 'assigned', 'lost', 'retired']
 
 function RegistersPage() {
-  const { state, saveRegister, deleteRegister, saveItem, deleteItem } = useStore()
+  const { state, saveRegister, deleteRegister, saveItem, deleteItem, addItemsBulk } =
+    useStore()
   const [selectedId, setSelectedId] = useState<string>('reg-bicycle')
   const [editingItem, setEditingItem] = useState<RegisterItem | null>(null)
   const [showRegisterForm, setShowRegisterForm] = useState(false)
@@ -111,6 +119,13 @@ function RegistersPage() {
 
         {register ? (
           <div className="space-y-4">
+            <BulkAdd
+              key={`bulk-${register.id}`}
+              register={register}
+              existingLabels={items.map((i) => i.label)}
+              onAdd={(labels) => addItemsBulk(register.id, labels)}
+            />
+
             <Card>
               <CardHeader className="pb-2">
                 <CardTitle className="flex flex-wrap items-center gap-3 text-base">
@@ -452,7 +467,7 @@ function ItemForm({
               </SelectContent>
             </Select>
           </div>
-          {status === 'assigned' ? (
+          {status === 'assigned' || status === 'reserved' ? (
             <div className="space-y-1.5">
               <Label htmlFor="item-unit">Assigned to unit (demo)</Label>
               <Select value={unit} onValueChange={setUnit}>
@@ -517,7 +532,7 @@ function ItemForm({
                 ...initial,
                 label: label.trim().toUpperCase(),
                 status,
-                unit: status === 'assigned' ? unit : null,
+                unit: status === 'assigned' || status === 'reserved' ? unit : null,
                 data,
               })
             }}
@@ -528,6 +543,197 @@ function ItemForm({
             Cancel
           </Button>
         </div>
+      </CardContent>
+    </Card>
+  )
+}
+
+function BulkAdd({
+  register,
+  existingLabels,
+  onAdd,
+}: {
+  register: RegisterDef
+  existingLabels: string[]
+  onAdd: (labels: string[]) => { added: string[]; skipped: string[] }
+}) {
+  const [preview, setPreview] = useState<{
+    parsed: ParsedLabels
+    source: string
+  } | null>(null)
+  const [typed, setTyped] = useState('')
+  const [summary, setSummary] = useState('')
+  const [error, setError] = useState('')
+
+  const existing = new Set(existingLabels.map((l) => l.toUpperCase()))
+  const alreadyThere = preview
+    ? preview.parsed.labels.filter((l) => existing.has(l))
+    : []
+  const newOnes = preview
+    ? preview.parsed.labels.filter((l) => !existing.has(l))
+    : []
+
+  const confirm = () => {
+    if (!preview) return
+    const { added, skipped } = onAdd(preview.parsed.labels)
+    setSummary(
+      `Added ${added.length} ${register.itemNoun}${added.length === 1 ? '' : 's'}` +
+        (added.length ? ` (${added.join(', ')})` : '') +
+        `. Skipped ${skipped.length} already in the register` +
+        (skipped.length ? ` (${skipped.join(', ')})` : '') +
+        '. New lots start as free.',
+    )
+    setPreview(null)
+    setTyped('')
+  }
+
+  const downloadSample = () => {
+    const blob = new Blob([sampleCsv(register.itemNoun)], {
+      type: 'text/csv',
+    })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${register.name.toLowerCase().replace(/\s+/g, '-')}-sample.csv`
+    a.click()
+    URL.revokeObjectURL(url)
+  }
+
+  return (
+    <Card>
+      <CardHeader className="pb-2">
+        <CardTitle className="text-base">
+          Add many {register.itemNoun}s at once
+        </CardTitle>
+        <p className="text-sm text-slate-500">
+          Lots are predefined by the office. Import an Excel file, or type/paste
+          the whole list. You preview before anything is added.
+        </p>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="grid gap-4 md:grid-cols-2">
+          <div className="space-y-2 rounded-md border border-slate-200 p-3">
+            <p className="flex items-center gap-2 text-sm font-semibold text-[#0F2D5C]">
+              <FileSpreadsheet className="size-4" /> Import Excel / CSV
+            </p>
+            <p className="text-xs text-slate-500">
+              .xlsx, .xls or .csv. One lot per row — a column headed “lot” (or
+              label/id) is used if present, otherwise the first column.
+            </p>
+            <Input
+              type="file"
+              accept=".xlsx,.xls,.csv"
+              aria-label="Import lots from Excel or CSV"
+              onChange={async (e) => {
+                const file = e.target.files?.[0]
+                e.target.value = ''
+                if (!file) return
+                setError('')
+                setSummary('')
+                try {
+                  const parsed = await parseSpreadsheetFile(file)
+                  if (!parsed.labels.length)
+                    setError(`No ${register.itemNoun}s found in ${file.name}.`)
+                  else setPreview({ parsed, source: file.name })
+                } catch {
+                  setError(
+                    `Could not read ${file.name}. Check it is a real .xlsx, .xls or .csv file.`,
+                  )
+                }
+              }}
+            />
+            <Button variant="outline" size="sm" onClick={downloadSample}>
+              <Download /> Sample template (CSV)
+            </Button>
+          </div>
+
+          <div className="space-y-2 rounded-md border border-slate-200 p-3">
+            <p className="flex items-center gap-2 text-sm font-semibold text-[#0F2D5C]">
+              <ListPlus className="size-4" /> Type or paste a list
+            </p>
+            <Textarea
+              aria-label={`Type ${register.itemNoun}s, one per line`}
+              rows={4}
+              placeholder={'B-25\nB-26\nB-27'}
+              value={typed}
+              onChange={(e) => setTyped(e.target.value)}
+            />
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!typed.trim()}
+                onClick={() => {
+                  setError('')
+                  setSummary('')
+                  setPreview({
+                    parsed: parseTypedList(typed),
+                    source: 'typed list',
+                  })
+                }}
+              >
+                Preview list
+              </Button>
+              <span className="text-xs text-slate-500">
+                One per line; commas work too.
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {error ? (
+          <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-800">
+            {error}
+          </p>
+        ) : null}
+        {summary ? (
+          <p className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
+            {summary}
+          </p>
+        ) : null}
+
+        {preview ? (
+          <div className="space-y-3 rounded-md border border-[#1A4F8A] bg-blue-50 p-3">
+            <p className="text-sm font-semibold text-[#0F2D5C]">
+              Preview from {preview.source}: {newOnes.length} new{' '}
+              {register.itemNoun}
+              {newOnes.length === 1 ? '' : 's'} to add
+              {alreadyThere.length
+                ? `, ${alreadyThere.length} already in the register (skipped)`
+                : ''}
+              {preview.parsed.duplicates.length
+                ? `, duplicates in input: ${preview.parsed.duplicates.join(', ')}`
+                : ''}
+              {preview.parsed.blanks
+                ? `, ${preview.parsed.blanks} blank row(s) skipped`
+                : ''}
+              .
+            </p>
+            <div className="flex max-h-40 flex-wrap gap-1.5 overflow-y-auto">
+              {preview.parsed.labels.map((l) => (
+                <span
+                  key={l}
+                  className={`rounded-full border px-3 py-1 text-sm font-semibold ${
+                    existing.has(l)
+                      ? 'border-slate-300 bg-slate-100 text-slate-400 line-through'
+                      : 'border-[#0F2D5C] bg-white text-[#0F2D5C]'
+                  }`}
+                >
+                  {l}
+                </span>
+              ))}
+            </div>
+            <div className="flex gap-2">
+              <Button onClick={confirm} disabled={newOnes.length === 0}>
+                Add {newOnes.length} {register.itemNoun}
+                {newOnes.length === 1 ? '' : 's'} as free
+              </Button>
+              <Button variant="outline" onClick={() => setPreview(null)}>
+                Cancel
+              </Button>
+            </div>
+          </div>
+        ) : null}
       </CardContent>
     </Card>
   )

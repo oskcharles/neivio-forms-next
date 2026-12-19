@@ -1,14 +1,8 @@
+import { useState } from 'react'
 import { Badge } from '#/components/ui/badge'
 import { Checkbox } from '#/components/ui/checkbox'
 import { Input } from '#/components/ui/input'
 import { Label } from '#/components/ui/label'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '#/components/ui/select'
 import { Textarea } from '#/components/ui/textarea'
 import {
   STATUS_LABELS,
@@ -53,6 +47,7 @@ export function StatusBadge({ status }: { status: SubmissionStatus }) {
 
 const ITEM_STYLES: Record<ItemStatus, string> = {
   free: 'bg-emerald-100 text-emerald-900',
+  reserved: 'bg-amber-100 text-amber-900',
   assigned: 'bg-blue-100 text-[#0F2D5C]',
   lost: 'bg-amber-100 text-amber-900',
   retired: 'bg-slate-200 text-slate-700',
@@ -90,6 +85,8 @@ export function FieldInput({
   const id = `field-${field.id}`
   const str = typeof value === 'string' ? value : ''
   const arr = Array.isArray(value) ? value : []
+  const [lotSearch, setLotSearch] = useState('')
+  const [capNote, setCapNote] = useState('')
 
   let control: React.ReactNode
   switch (field.type) {
@@ -186,10 +183,37 @@ export function FieldInput({
       )
       break
     case 'register_pick': {
-      const free = state.items.filter(
-        (i) => i.registerId === field.registerId && i.status === 'free',
-      )
+      const maxPick = Math.max(1, field.maxPick ?? 1)
+      const selected: string[] = Array.isArray(value)
+        ? value
+        : value
+          ? [value]
+          : []
+      const free = state.items
+        .filter((i) => i.registerId === field.registerId && i.status === 'free')
+        .sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }))
       const reg = state.registers.find((r) => r.id === field.registerId)
+      const q = lotSearch.trim().toLowerCase()
+      const shown = q
+        ? free.filter(
+            (i) =>
+              i.label.toLowerCase().includes(q) ||
+              Object.values(i.data).join(' ').toLowerCase().includes(q),
+          )
+        : free
+      const toggle = (itemId: string) => {
+        if (selected.includes(itemId)) {
+          setCapNote('')
+          onChange(selected.filter((x) => x !== itemId))
+        } else if (selected.length >= maxPick) {
+          setCapNote(
+            `You can pick at most ${maxPick} ${reg?.itemNoun ?? 'item'}s in one submission. Remove one first, or send a second form after this is approved.`,
+          )
+        } else {
+          setCapNote('')
+          onChange([...selected, itemId])
+        }
+      }
       control = !reg ? (
         <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
           The office has not set up this register yet.
@@ -199,21 +223,64 @@ export function FieldInput({
           No free {reg.itemNoun}s right now. Please check with the office.
         </p>
       ) : (
-        <Select value={str || undefined} onValueChange={onChange}>
-          <SelectTrigger id={id} className="w-full">
-            <SelectValue placeholder={`Choose a free ${reg.itemNoun}`} />
-          </SelectTrigger>
-          <SelectContent>
-            {free.map((i) => (
-              <SelectItem key={i.id} value={i.id}>
-                {i.label}
-                {Object.values(i.data).filter(Boolean).length
-                  ? ` — ${Object.values(i.data).filter(Boolean).join(', ')}`
-                  : ''}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="rounded-full bg-[#0F2D5C] px-3 py-1 text-xs font-semibold text-white">
+              {selected.length} of {maxPick} picked
+            </span>
+            <span className="text-xs text-slate-500">
+              {free.length} free {reg.itemNoun}
+              {free.length === 1 ? '' : 's'} — tap bubbles to pick, tap again to
+              remove.
+            </span>
+          </div>
+          {free.length > 12 ? (
+            <Input
+              aria-label={`Search free ${reg.itemNoun}s`}
+              placeholder={`Search ${reg.itemNoun}s, e.g. B-1 or Basement B`}
+              value={lotSearch}
+              onChange={(e) => setLotSearch(e.target.value)}
+            />
+          ) : null}
+          <div
+            id={id}
+            role="group"
+            aria-label={field.label}
+            className="flex max-h-56 flex-wrap gap-1.5 overflow-y-auto rounded-md border border-slate-200 bg-slate-50 p-2"
+          >
+            {shown.length === 0 ? (
+              <p className="px-1 py-2 text-sm text-slate-500">
+                No free {reg.itemNoun}s match “{lotSearch}”.
+              </p>
+            ) : (
+              shown.map((i) => {
+                const isSelected = selected.includes(i.id)
+                const zone = Object.values(i.data).filter(Boolean)[0]
+                return (
+                  <button
+                    key={i.id}
+                    type="button"
+                    aria-pressed={isSelected}
+                    title={zone ? `${i.label} — ${zone}` : i.label}
+                    onClick={() => toggle(i.id)}
+                    className={`rounded-full border px-3.5 py-1.5 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1A4F8A] ${
+                      isSelected
+                        ? 'border-[#0F2D5C] bg-[#0F2D5C] text-white'
+                        : 'border-slate-300 bg-white text-slate-700 hover:border-[#1A4F8A] hover:text-[#0F2D5C]'
+                    }`}
+                  >
+                    {i.label}
+                  </button>
+                )
+              })
+            )}
+          </div>
+          {capNote ? (
+            <p role="alert" className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              {capNote}
+            </p>
+          ) : null}
+        </div>
       )
       break
     }

@@ -453,6 +453,32 @@ function Builder() {
                         </SelectContent>
                       </Select>
                     </div>
+                    {selected.type === 'register_pick' ? (
+                      <div className="space-y-1.5">
+                        <Label htmlFor="prop-maxpick">
+                          Max picks in one submission
+                        </Label>
+                        <Input
+                          id="prop-maxpick"
+                          type="number"
+                          min={1}
+                          max={50}
+                          value={selected.maxPick ?? 1}
+                          onChange={(e) =>
+                            patchField(selected.id, {
+                              maxPick: Math.max(
+                                1,
+                                Math.min(50, Number(e.target.value) || 1),
+                              ),
+                            })
+                          }
+                        />
+                        <p className="text-xs text-slate-500">
+                          e.g. 8 for bicycle lots. Picks are reserved on
+                          submit, assigned on approval.
+                        </p>
+                      </div>
+                    ) : null}
                   </>
                 ) : null}
               </div>
@@ -486,7 +512,7 @@ function Builder() {
                 state={state}
                 unit={DEMO_UNITS[0]}
                 requester={DEMO_REQUESTER}
-                value={previewAnswers[f.id] ?? (f.type === 'register_held' ? [] : '')}
+                value={previewAnswers[f.id] ?? (f.type === 'register_held' || f.type === 'register_pick' ? [] : '')}
                 onChange={(v) =>
                   setPreviewAnswers((a) => ({ ...a, [f.id]: v }))
                 }

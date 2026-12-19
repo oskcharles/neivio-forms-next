@@ -57,6 +57,10 @@ function ApprovalsPage() {
 
   const act = (next: SubmissionStatus) => {
     if (!selected) return
+    if (next === 'rejected' && !(note ?? '').trim()) {
+      setError('Give a reason for rejecting — it is shown to the resident, and any reserved lots are released.')
+      return
+    }
     const err = transition(selected.id, next, note ?? selected.officeNote)
     setError(err ?? '')
     if (!err) setNote(null)
@@ -151,6 +155,32 @@ function ApprovalsPage() {
               </p>
             </CardHeader>
             <CardContent className="space-y-5">
+              {selected.lotRequests?.length ? (
+                <div className="rounded-md border border-slate-200 bg-slate-50 p-3">
+                  <p className="text-sm font-semibold text-[#0F2D5C]">
+                    Lots requested for unit {selected.unit} (
+                    {selected.lotRequests.length})
+                    {selected.status === 'new' ||
+                    selected.status === 'acknowledged'
+                      ? ' — reserved while you decide'
+                      : ''}
+                  </p>
+                  <ul className="mt-2 space-y-1 text-sm text-slate-800">
+                    {selected.lotRequests.map((r) => (
+                      <li key={r.itemId} className="flex flex-wrap gap-2">
+                        <span className="rounded-full bg-[#0F2D5C] px-2.5 py-0.5 text-xs font-semibold text-white">
+                          {r.label}
+                        </span>
+                        <span>{r.description || 'No description given'}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="mt-2 text-xs text-slate-500">
+                    Approve assigns all lots to {selected.unit}. Reject releases
+                    them back to free for other residents.
+                  </p>
+                </div>
+              ) : null}
               <dl className="divide-y divide-slate-100">
                 {selected.fieldsSnapshot.map((f) => (
                   <div key={f.id} className="grid gap-0.5 py-2 sm:grid-cols-[220px_1fr]">
@@ -180,7 +210,7 @@ function ApprovalsPage() {
                   rows={3}
                   value={note ?? selected.officeNote}
                   onChange={(e) => setNote(e.target.value)}
-                  placeholder="Shown to the resident with the decision."
+                  placeholder="Shown to the resident with the decision. Required when rejecting."
                 />
               </div>
 
