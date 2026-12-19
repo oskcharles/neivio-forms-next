@@ -95,3 +95,5 @@ npm run deploy   # build + cf deploy --prebuilt → *.workers.dev URL
 Demo warning still applies: no login/backend, state is per-browser
 `localStorage`. Anyone with the URL sees the demo. Use Cloudflare Access
 if it must stay private.
+
+Auto-deploy: Workers Builds connected 19 Dec 2026 — pushes to main deploy automatically.
