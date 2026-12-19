@@ -81,3 +81,17 @@ Approvals → Acknowledge → Approve → Registers shows the lot assigned to
   reservation/hold on a picked lot (first approval wins, with a clear error
   for the loser — same as current Neivio, now surfaced before it bites).
 - Demo units/requester are pickers, not real accounts or unit links.
+
+## Deploy to Cloudflare Workers
+
+Configured with `@cloudflare/vite-plugin` + `cloudflare.config.ts`
+(worker name `neivio-forms-next`; `wrangler.jsonc` kept for Wrangler tooling).
+
+```bash
+npx cf login     # or: npx wrangler login — once, on your own machine
+npm run deploy   # build + cf deploy --prebuilt → *.workers.dev URL
+```
+
+Demo warning still applies: no login/backend, state is per-browser
+`localStorage`. Anyone with the URL sees the demo. Use Cloudflare Access
+if it must stay private.
